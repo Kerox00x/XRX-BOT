@@ -35,9 +35,10 @@ const KAYITLI_ROL_ID = '1574079359055040674';
 const YETKILI_ROL_ID = '1502581042140155985';
 
 async function rolKontrol(interaction, rolId) {
-    const member = await interaction.guild.members.fetch(interaction.user.id);
-
-    if (!member.roles.cache.has(rolId)) {
+    if (
+        interaction.user.id !== OWNER_ID &&
+        !interaction.member.roles.cache.has(rolId)
+    ) {
         await interaction.reply({
             content: '❌ Bu komutu kullanma yetkin yok.',
             ephemeral: true
@@ -47,6 +48,9 @@ async function rolKontrol(interaction, rolId) {
 
     return true;
 }
+
+    return true;
+
 
 let economy = { users: {} };
 
@@ -249,20 +253,7 @@ new SlashCommandBuilder()
                 .setRequired(true)
                 .setMinValue(1)
         ),
-    new SlashCommandBuilder()
-        .setName('parasil')
-        .setDescription('Bir üyeden XRX Coin siler')
-        .addUserOption(option =>
-            option.setName('uye')
-                .setDescription('Parasından kesilecek üye')
-                .setRequired(true)
-        )
-        .addIntegerOption(option =>
-            option.setName('miktar')
-                .setDescription('Silinecek Coin miktarı')
-                .setRequired(true)
-                .setMinValue(1)
-        ),
+
     new SlashCommandBuilder()
         .setName('top10')
         .setDescription('En zengin 10 XRX üyesini gösterir'),
@@ -487,20 +478,6 @@ client.on(Events.InteractionCreate, async interaction => {
 // /gunluk komutu
 // /paraver komutu
 // /top10 komutu
-new SlashCommandBuilder()
-    .setName('parasil')
-    .setDescription('Bir üyeden XRX Coin siler')
-    .addUserOption(option =>
-        option.setName('uye')
-            .setDescription('Parasından kesilecek üye')
-            .setRequired(true)
-    )
-    .addIntegerOption(option =>
-        option.setName('miktar')
-            .setDescription('Silinecek Coin miktarı')
-            .setRequired(true)
-            .setMinValue(1)
-    ),
 client.on(Events.InteractionCreate, async interaction => {
     if (!interaction.isChatInputCommand()) return;
     if (interaction.commandName !== 'top10') return;
@@ -512,7 +489,9 @@ client.on(Events.InteractionCreate, async interaction => {
         .slice(0, 10);
 
     if (siralama.length === 0) {
-        return interaction.reply({ content: 'Henüz sıralamada kimse yok.' });
+        return interaction.reply({
+            content: 'Henüz sıralamada kimse yok.'
+        });
     }
 
     const liste = siralama.map(([userId, data], index) =>
@@ -521,32 +500,6 @@ client.on(Events.InteractionCreate, async interaction => {
 
     await interaction.reply({
         content: `🏆 **XRX TOP 10 ZENGİNLER**\n\n${liste}`
-    });
-});
-
-// /parasil komutu
-client.on(Events.InteractionCreate, async interaction => {
-    if (!interaction.isChatInputCommand()) return;
-    if (interaction.commandName !== 'parasil') return;
-
-    if (!await rolKontrol(interaction, '1502581042140155985')) return;
-
-    const uye = interaction.options.getUser('uye');
-    const miktar = interaction.options.getInteger('miktar');
-    const data = getUserData(uye.id);
-
-    if (data.balance < miktar) {
-        return interaction.reply({
-            content: '❌ Bu üyenin yeterli XRX Coin bakiyesi yok.',
-            ephemeral: true
-        });
-    }
-
-    data.balance -= miktar;
-    saveEconomy();
-
-    await interaction.reply({
-        content: `✅ ${uye} kullanıcısından **${miktar.toLocaleString('tr-TR')} XRX Coin** silindi.`
     });
 });
 client.on(Events.InteractionCreate, async interaction => {

@@ -474,6 +474,20 @@ client.on(Events.InteractionCreate, async interaction => {
 // /gunluk komutu
 // /paraver komutu
 // /top10 komutu
+new SlashCommandBuilder()
+    .setName('parasil')
+    .setDescription('Bir üyeden XRX Coin siler')
+    .addUserOption(option =>
+        option.setName('uye')
+            .setDescription('Parasından kesilecek üye')
+            .setRequired(true)
+    )
+    .addIntegerOption(option =>
+        option.setName('miktar')
+            .setDescription('Silinecek Coin miktarı')
+            .setRequired(true)
+            .setMinValue(1)
+    ),
 client.on(Events.InteractionCreate, async interaction => {
     if (!interaction.isChatInputCommand()) return;
     if (interaction.commandName !== 'top10') return;

@@ -49,9 +49,6 @@ async function rolKontrol(interaction, rolId) {
     return true;
 }
 
-    return true;
-
-
 let economy = { users: {} };
 
 if (fs.existsSync(ECONOMY_FILE)) {
@@ -171,6 +168,20 @@ const SPAM_RESET_MS = 10 * 60 * 1000; // 10 dakika
 // Slash komutu
 
    const commands = [
+    new SlashCommandBuilder()
+    .setName('parasil')
+    .setDescription('Bir üyeden XRX Coin siler')
+    .addUserOption(option =>
+        option.setName('uye')
+            .setDescription('Parasından kesilecek üye')
+            .setRequired(true)
+    )
+    .addIntegerOption(option =>
+        option.setName('miktar')
+            .setDescription('Silinecek Coin miktarı')
+            .setRequired(true)
+            .setMinValue(1)
+    ),
     new SlashCommandBuilder()
         .setName('mesajlar')
         .setDescription('En çok mesaj atan ilk 10 üyeyi gösterir'),
@@ -478,6 +489,32 @@ client.on(Events.InteractionCreate, async interaction => {
 // /gunluk komutu
 // /paraver komutu
 // /top10 komutu
+// /parasil komutu
+client.on(Events.InteractionCreate, async interaction => {
+    if (!interaction.isChatInputCommand()) return;
+    if (interaction.commandName !== 'parasil') return;
+
+    if (!await rolKontrol(interaction, YETKILI_ROL_ID)) return;
+
+    const uye = interaction.options.getUser('uye');
+    const miktar = interaction.options.getInteger('miktar');
+    const data = getUserData(uye.id);
+
+    if (data.balance < miktar) {
+        return interaction.reply({
+            content: '❌ Bu üyenin yeterli XRX Coin bakiyesi yok.',
+            ephemeral: true
+        });
+    }
+
+    data.balance -= miktar;
+    saveEconomy();
+
+    await interaction.reply({
+        content: `✅ ${uye} kullanıcısından **${miktar.toLocaleString('tr-TR')} XRX Coin** silindi.`
+    });
+});
+
 client.on(Events.InteractionCreate, async interaction => {
     if (!interaction.isChatInputCommand()) return;
     if (interaction.commandName !== 'top10') return;

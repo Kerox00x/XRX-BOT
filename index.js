@@ -31,6 +31,22 @@ const ffmpegPath = process.platform === 'android'
 const ECONOMY_FILE = path.join(__dirname, 'xrx_ekonomi.json');
 
 const OWNER_ID = '1020319483891568712';
+const KAYITLI_ROL_ID = '1574079359055040674';
+const YETKILI_ROL_ID = '1502581042140155985';
+
+async function rolKontrol(interaction, rolId) {
+    const member = await interaction.guild.members.fetch(interaction.user.id);
+
+    if (!member.roles.cache.has(rolId)) {
+        await interaction.reply({
+            content: '❌ Bu komutu kullanma yetkin yok.',
+            ephemeral: true
+        });
+        return false;
+    }
+
+    return true;
+}
 
 let economy = { users: {} };
 
@@ -242,7 +258,7 @@ new SlashCommandBuilder()
              new SlashCommandBuilder()
         .setName('musicpanel')
         .setDescription('XRX müzik panelini oluşturur')
-        .setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
+        
 ];
 
 client.once(Events.ClientReady, async () => {
@@ -405,6 +421,7 @@ if (['günaydın', 'gunaydin', 'günaydin', 'gunaydın'].includes(yazi)) {
 client.on(Events.InteractionCreate, async interaction => {
   if (!interaction.isChatInputCommand()) return;
   if (interaction.commandName !== 'cevir') return;
+  if (!await rolKontrol(interaction, '1574079359055040674')) return;
 
   if (interaction.channelId !== '1571459405092880534') {
     return interaction.reply({
@@ -453,6 +470,96 @@ client.on(Events.InteractionCreate, async interaction => {
 
 
 // /mesajlar komutu
+// /bakiye komutu
+// /gunluk komutu
+// /paraver komutu
+// /top10 komutu
+client.on(Events.InteractionCreate, async interaction => {
+    if (!interaction.isChatInputCommand()) return;
+    if (interaction.commandName !== 'top10') return;
+
+    if (!await rolKontrol(interaction, '1574079359055040674')) return;
+
+    const siralama = Object.entries(economy.users)
+        .sort((a, b) => b[1].balance - a[1].balance)
+        .slice(0, 10);
+
+    if (siralama.length === 0) {
+        return interaction.reply({
+            content: 'Henüz sıralamada kimse yok.'
+        });
+    }
+
+    const liste = siralama.map(([userId, data], index) =>
+        `**${index + 1}.** <@${userId}> — **${data.balance.toLocaleString('tr-TR')} Coin**`
+    ).join('\n');
+
+    await interaction.reply({
+        content: `🏆 **XRX TOP 10 ZENGİNLER**\n\n${liste}`
+    });
+});
+client.on(Events.InteractionCreate, async interaction => {
+    if (!interaction.isChatInputCommand()) return;
+    if (interaction.commandName !== 'paraver') return;
+
+    if (interaction.user.id !== OWNER_ID) {
+        return interaction.reply({
+            content: '❌ Bu komutu sadece sunucu sahibi kullanabilir.',
+            ephemeral: true
+        });
+    }
+
+    const uye = interaction.options.getUser('uye');
+    const miktar = interaction.options.getInteger('miktar');
+
+    const data = getUserData(uye.id);
+    data.balance += miktar;
+    saveEconomy();
+
+    await interaction.reply({
+        content: `✅ ${uye} kullanıcısına **${miktar.toLocaleString('tr-TR')} XRX Coin** verildi.`
+    });
+});
+client.on(Events.InteractionCreate, async interaction => {
+    if (!interaction.isChatInputCommand()) return;
+    if (interaction.commandName !== 'gunluk') return;
+
+    if (!await rolKontrol(interaction, '1574079359055040674')) return;
+
+    const data = getUserData(interaction.user.id);
+    const bekleme = 24 * 60 * 60 * 1000;
+    const kalan = bekleme - (Date.now() - data.lastDaily);
+
+    if (kalan > 0) {
+        const saat = Math.floor(kalan / 3600000);
+        const dakika = Math.floor((kalan % 3600000) / 60000);
+
+        return interaction.reply({
+            content: `⏳ Günlük ödülünü tekrar almak için **${saat} saat ${dakika} dakika** beklemelisin.`,
+            ephemeral: true
+        });
+    }
+
+    data.balance += 1000;
+    data.lastDaily = Date.now();
+    saveEconomy();
+
+    await interaction.reply({
+        content: '🎁 Günlük ödülün: **1.000 XRX Coin**!'
+    });
+});
+client.on(Events.InteractionCreate, async interaction => {
+    if (!interaction.isChatInputCommand()) return;
+    if (interaction.commandName !== 'bakiye') return;
+
+    if (!await rolKontrol(interaction, '1574079359055040674')) return;
+
+    const data = getUserData(interaction.user.id);
+
+    await interaction.reply({
+        content: `💰 **XRX Coin Bakiyen:** ${data.balance.toLocaleString('tr-TR')} Coin`
+    });
+});
 client.on(Events.InteractionCreate, async interaction => {
   if (!interaction.isChatInputCommand()) return;
   if (interaction.commandName !== 'mesajlar') return;
@@ -480,6 +587,7 @@ client.on(Events.InteractionCreate, async interaction => {
 client.on(Events.InteractionCreate, async interaction => {
   if (!interaction.isChatInputCommand()) return;
   if (interaction.commandName !== 'guvenlik') return;
+  if (!await rolKontrol(interaction, '1502581042140155985')) return;
 
   const member = interaction.options.getUser('uye');
   const guildMember = await interaction.guild.members.fetch(member.id);
@@ -517,6 +625,7 @@ client.on(Events.InteractionCreate, async interaction => {
 client.on(Events.InteractionCreate, async interaction => {
   if (!interaction.isChatInputCommand()) return;
   if (interaction.commandName !== 'etkinlik') return;
+  if (!await rolKontrol(interaction, '1502581042140155985')) return;
 
   const ad = interaction.options.getString('ad');
   const odul = interaction.options.getString('odul');
@@ -622,22 +731,23 @@ const bitisZamani = Date.now() + sure * 60 * 1000;
 });
 
 client.on(Events.InteractionCreate, async interaction => {
-  if (!interaction.isChatInputCommand()) return;
-  if (interaction.commandName !== 'etkinlikbitir') return;
+    if (!interaction.isChatInputCommand()) return;
+    if (interaction.commandName !== 'etkinlikbitir') return;
 
-  if (!interaction.memberPermissions?.has('ManageEvents')) {
+    if (!await rolKontrol(interaction, '1502581042140155985')) return;
+
+    const kazananId = interaction.options.getString('kazanan');
+
+    if (!kazananId) {
+        return interaction.reply({
+            content: '❌ Kazanan seçilmedi.',
+            ephemeral: true
+        });
+    }
+
     await interaction.reply({
-      content: 'Bu komutu kullanmak için etkinlikleri yönetme yetkin olmalı.',
-      ephemeral: true
+        content: `🏆 **XRX ETKİNLİĞİ BİTTİ!**\nKazanan: <@${kazananId}>\nTebrikler! 🎉`
     });
-    return;
-  }
-
-  const kazananId = interaction.options.getString('kazanan');
-
-  await interaction.reply({
-    content: `🏆 **XRX ETKİNLİĞİ BİTTİ!**\nKazanan: <@${kazananId}>\nTebrikler! 🎉`
-  });
 });
 
 
@@ -703,6 +813,7 @@ client.on(Events.InteractionCreate, async interaction => {
       interaction.isChatInputCommand() &&
       interaction.commandName === 'ticketpanel'
     ) {
+      if (!await rolKontrol(interaction, '1502581042140155985')) return;
       const embed = new EmbedBuilder()
         .setColor(0x8B5CF6)
         .setTitle('🎫 XRX | Destek Merkezi')
@@ -917,6 +1028,7 @@ return;
 client.on(Events.InteractionCreate, async interaction => {
     if (!interaction.isChatInputCommand()) return;
     if (interaction.commandName !== 'musicpanel') return;
+    if (!await rolKontrol(interaction, '1502581042140155985')) return;
 
     const {
         ActionRowBuilder,

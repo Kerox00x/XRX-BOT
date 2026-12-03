@@ -249,7 +249,20 @@ new SlashCommandBuilder()
                 .setRequired(true)
                 .setMinValue(1)
         ),
-
+    new SlashCommandBuilder()
+        .setName('parasil')
+        .setDescription('Bir üyeden XRX Coin siler')
+        .addUserOption(option =>
+            option.setName('uye')
+                .setDescription('Parasından kesilecek üye')
+                .setRequired(true)
+        )
+        .addIntegerOption(option =>
+            option.setName('miktar')
+                .setDescription('Silinecek Coin miktarı')
+                .setRequired(true)
+                .setMinValue(1)
+        ),
     new SlashCommandBuilder()
         .setName('top10')
         .setDescription('En zengin 10 XRX üyesini gösterir'),

@@ -27,6 +27,41 @@ const ffmpegPath = process.platform === 'android'
   ? '/data/data/com.termux/files/usr/bin/ffmpeg'
   : require('ffmpeg-static');
 
+
+const ECONOMY_FILE = path.join(__dirname, 'xrx_ekonomi.json');
+
+const OWNER_ID = '1020319483891568712';
+
+let economy = { users: {} };
+
+if (fs.existsSync(ECONOMY_FILE)) {
+    try {
+        economy = JSON.parse(fs.readFileSync(ECONOMY_FILE, 'utf8'));
+    } catch {
+        economy = { users: {} };
+    }
+}
+
+economy.users ??= {};
+
+function getUserData(userId) {
+    if (!economy.users[userId]) {
+        economy.users[userId] = {
+            balance: 0,
+            lastDaily: 0
+        };
+    }
+
+    return economy.users[userId];
+}
+
+function saveEconomy() {
+    fs.writeFileSync(
+        ECONOMY_FILE,
+        JSON.stringify(economy, null, 2)
+    );
+}
+
 const MUSIC_VOICE_CHANNEL_ID = '1565642176564695140';
 
 const {
@@ -174,6 +209,35 @@ new SlashCommandBuilder()
             new SlashCommandBuilder()
         .setName('başvurupanel')
         .setDescription('XRX özel rol başvuru panelini oluşturur'),
+
+
+    new SlashCommandBuilder()
+        .setName('bakiye')
+        .setDescription('XRX Coin bakiyeni gösterir'),
+
+    new SlashCommandBuilder()
+        .setName('gunluk')
+        .setDescription('Günlük 1000 XRX Coin ödülünü alır'),
+
+    new SlashCommandBuilder()
+        .setName('paraver')
+        .setDescription('Bir üyeye XRX Coin verir')
+        .addUserOption(option =>
+            option.setName('uye')
+                .setDescription('Para verilecek üye')
+                .setRequired(true)
+        )
+        .addIntegerOption(option =>
+            option.setName('miktar')
+                .setDescription('Verilecek Coin miktarı')
+                .setRequired(true)
+                .setMinValue(1)
+        ),
+
+    new SlashCommandBuilder()
+        .setName('top10')
+        .setDescription('En zengin 10 XRX üyesini gösterir'),
+
 
              new SlashCommandBuilder()
         .setName('musicpanel')
@@ -337,9 +401,17 @@ if (['günaydın', 'gunaydin', 'günaydin', 'gunaydın'].includes(yazi)) {
 }
 });
 
+
 client.on(Events.InteractionCreate, async interaction => {
   if (!interaction.isChatInputCommand()) return;
   if (interaction.commandName !== 'cevir') return;
+
+  if (interaction.channelId !== '1571459405092880534') {
+    return interaction.reply({
+      content: '❌ Bu komutu sadece slot kanalında kullanabilirsin.',
+      ephemeral: true
+    });
+  }
 
   const meyveler = ['🍌', '🍎', '🍒', '🍋', '🍇', '🍉', '🥝'];
 
@@ -354,24 +426,31 @@ client.on(Events.InteractionCreate, async interaction => {
 
   const makaralar = ['❔', '❔', '❔'];
 
-  await interaction.reply('🎰 **XRX SLOT MACHINE**\n\n' +
+  await interaction.reply(
+    '🎰 **XRX SLOT MACHINE**\n\n' +
     `**[ ${makaralar.join(' | ')} ]**\n\n` +
-    '⏳ Çevriliyor...');
+    '⏳ Çevriliyor...'
+  );
 
   for (let adim = 0; adim < 4; adim++) {
     makaralar[0] = adim < 2 ? rastgeleMeyve() : sonuc[0];
     makaralar[1] = adim < 3 ? rastgeleMeyve() : sonuc[1];
-    makaralar[2] = adim < 4 ? rastgeleMeyve() : sonuc[2];
+    makaralar[2] = adim < 3 ? rastgeleMeyve() : sonuc[2];
 
     await new Promise(resolve => setTimeout(resolve, 650));
 
     await interaction.editReply(
       '🎰 **XRX SLOT MACHINE**\n\n' +
       `**[ ${makaralar.join(' | ')} ]**\n\n` +
-      (adim === 3 ? '🎉 **Sonuç belli oldu!**' : '⏳ Çevriliyor...')
+      (adim === 3
+        ? sonuc[0] === sonuc[1] && sonuc[1] === sonuc[2]
+          ? '💥 **JACKPOT!** 💥'
+          : '🎉 **Sonuç belli oldu!**'
+        : '⏳ Çevriliyor...')
     );
   }
 });
+
 
 // /mesajlar komutu
 client.on(Events.InteractionCreate, async interaction => {

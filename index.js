@@ -485,9 +485,7 @@ client.on(Events.InteractionCreate, async interaction => {
         .slice(0, 10);
 
     if (siralama.length === 0) {
-        return interaction.reply({
-            content: 'Henüz sıralamada kimse yok.'
-        });
+        return interaction.reply({ content: 'Henüz sıralamada kimse yok.' });
     }
 
     const liste = siralama.map(([userId, data], index) =>
@@ -496,6 +494,32 @@ client.on(Events.InteractionCreate, async interaction => {
 
     await interaction.reply({
         content: `🏆 **XRX TOP 10 ZENGİNLER**\n\n${liste}`
+    });
+});
+
+// /parasil komutu
+client.on(Events.InteractionCreate, async interaction => {
+    if (!interaction.isChatInputCommand()) return;
+    if (interaction.commandName !== 'parasil') return;
+
+    if (!await rolKontrol(interaction, '1502581042140155985')) return;
+
+    const uye = interaction.options.getUser('uye');
+    const miktar = interaction.options.getInteger('miktar');
+    const data = getUserData(uye.id);
+
+    if (data.balance < miktar) {
+        return interaction.reply({
+            content: '❌ Bu üyenin yeterli XRX Coin bakiyesi yok.',
+            ephemeral: true
+        });
+    }
+
+    data.balance -= miktar;
+    saveEconomy();
+
+    await interaction.reply({
+        content: `✅ ${uye} kullanıcısından **${miktar.toLocaleString('tr-TR')} XRX Coin** silindi.`
     });
 });
 client.on(Events.InteractionCreate, async interaction => {

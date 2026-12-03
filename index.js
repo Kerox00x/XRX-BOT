@@ -120,6 +120,9 @@ const SPAM_RESET_MS = 10 * 60 * 1000; // 10 dakika
         .setName('mesajlar')
         .setDescription('En çok mesaj atan ilk 10 üyeyi gösterir'),
 
+new SlashCommandBuilder()
+  .setName('cevir')
+  .setDescription('XRX slot makinesini çevirir'),
     new SlashCommandBuilder()
         .setName('guvenlik')
         .setDescription('Bir Discord hesabının güvenlik risklerini kontrol eder')
@@ -332,6 +335,42 @@ client.on(Events.MessageCreate, async message => {
 if (['günaydın', 'gunaydin', 'günaydin', 'gunaydın'].includes(yazi)) {
   message.reply('Günaydın Uykucu ☀️');
 }
+});
+
+client.on(Events.InteractionCreate, async interaction => {
+  if (!interaction.isChatInputCommand()) return;
+  if (interaction.commandName !== 'cevir') return;
+
+  const meyveler = ['🍌', '🍎', '🍒', '🍋', '🍇', '🍉', '🥝'];
+
+  const rastgeleMeyve = () =>
+    meyveler[Math.floor(Math.random() * meyveler.length)];
+
+  const sonuc = [
+    rastgeleMeyve(),
+    rastgeleMeyve(),
+    rastgeleMeyve()
+  ];
+
+  const makaralar = ['❔', '❔', '❔'];
+
+  await interaction.reply('🎰 **XRX SLOT MACHINE**\n\n' +
+    `**[ ${makaralar.join(' | ')} ]**\n\n` +
+    '⏳ Çevriliyor...');
+
+  for (let adim = 0; adim < 4; adim++) {
+    makaralar[0] = adim < 2 ? rastgeleMeyve() : sonuc[0];
+    makaralar[1] = adim < 3 ? rastgeleMeyve() : sonuc[1];
+    makaralar[2] = adim < 4 ? rastgeleMeyve() : sonuc[2];
+
+    await new Promise(resolve => setTimeout(resolve, 650));
+
+    await interaction.editReply(
+      '🎰 **XRX SLOT MACHINE**\n\n' +
+      `**[ ${makaralar.join(' | ')} ]**\n\n` +
+      (adim === 3 ? '🎉 **Sonuç belli oldu!**' : '⏳ Çevriliyor...')
+    );
+  }
 });
 
 // /mesajlar komutu

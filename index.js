@@ -1580,6 +1580,30 @@ async function bjBuildMessage(game, finished = false, result = '') {
         .setFooter({ text: 'XRX SYSTEM • BLACKJACK' });
 
     const cardViews = [...game.playerCards, ...dealerShown];
+    if (!sharp) {
+    const embeds = [embed];
+    const files = [];
+
+    for (const card of cardViews) {
+        const fileName = card ? bjGetCardFile(card) : 'back.png';
+        const filePath = path.join(__dirname, 'cards', fileName);
+
+        if (!fs.existsSync(filePath)) continue;
+
+        embeds.push(
+            new EmbedBuilder()
+                .setColor(0x8B5CF6)
+                .setImage(`attachment://${fileName}`)
+        );
+
+        files.push({
+            attachment: filePath,
+            name: fileName
+        });
+    }
+
+    return { embeds, files };
+}
     const cardWidth = 100;
     const cardHeight = 145;
     const gap = 10;

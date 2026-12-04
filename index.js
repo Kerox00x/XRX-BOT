@@ -169,6 +169,16 @@ const SPAM_RESET_MS = 10 * 60 * 1000; // 10 dakika
 
    const commands = [
     new SlashCommandBuilder()
+    .setName('blackjack')
+    .setDescription('XRX Blackjack oyununu başlatır')
+    .addIntegerOption(option =>
+        option
+            .setName('bahis')
+            .setDescription('Oynamak istediğin XRX Coin miktarı')
+            .setRequired(true)
+            .setMinValue(1)
+    ),
+    new SlashCommandBuilder()
     .setName('parasil')
     .setDescription('Bir üyeden XRX Coin siler')
     .addUserOption(option =>
@@ -1447,6 +1457,221 @@ client.once('ready', () => {
     client.user.setPresence({
         status: 'dnd'
     });
+});
+// ================================
+// XRX BLACKJACK SYSTEM
+// ================================
+
+const blackjackGames = new Map();
+
+const blackjackCards = [
+    { name: 'A', value: 11, emoji: '🂡' },
+    { name: '2', value: 2, emoji: '🂢' },
+    { name: '3', value: 3, emoji: '🂣' },
+    { name: '4', value: 4, emoji: '🂤' },
+    { name: '5', value: 5, emoji: '🂥' },
+    { name: '6', value: 6, emoji: '🂦' },
+    { name: '7', value: 7, emoji: '🂧' },
+    { name: '8', value: 8, emoji: '🂨' },
+    { name: '9', value: 9, emoji: '🂩' },
+    { name: '10', value: 10, emoji: '🂪' },
+    { name: 'J', value: 10, emoji: '🂫' },
+    { name: 'Q', value: 10, emoji: '🂭' },
+    { name: 'K', value: 10, emoji: '🂮' }
+];
+
+function bjDraw() {
+    return blackjackCards[
+        Math.floor(Math.random() * blackjackCards.length)
+    ];
+}
+
+function bjTotal(cards) {
+    let total = cards.reduce((sum, card) => sum + card.value, 0);
+    let aces = cards.filter(card => card.name === 'A').length;
+
+    while (total > 21 && aces > 0) {
+        total -= 10;
+        aces--;
+    }
+
+    return total;
+}
+
+function bjCards(cards) {
+    return cards.map(card => `\`${card.name}\``).join('  ');
+}
+
+function bjButtons(disabled = false) {
+    return new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+            .setCustomId('xrx_bj_hit')
+            .setLabel('Kart Çek')
+            .setEmoji('🃏')
+            .setStyle(ButtonStyle.Success)
+            .setDisabled(disabled),
+
+        new ButtonBuilder()
+            .setCustomId('xrx_bj_stand')
+            .setLabel('Dur')
+            .setEmoji('🛑')
+            .setStyle(ButtonStyle.Danger)
+            .setDisabled(disabled)
+    );
+}
+
+function bjEmbed(game, finished = false, result = '') {
+    const embed = new EmbedBuilder()
+        .setColor(0x8B5CF6)
+        .setTitle('🃏 XRX BLACKJACK')
+        .setDescription(
+            `👤 **Oyuncu:** <@${game.userId}>\n` +
+            `💰 **Bahis:** ${game.bet.toLocaleString('tr-TR')} XRX Coin\n\n` +
+            `**SENİN KARTLARIN**\n` +
+            `${bjCards(game.playerCards)}\n` +
+            `🎯 **Toplam:** ${bjTotal(game.playerCards)}\n\n` +
+            `**XRX DEALER**\n` +
+            `${finished ? bjCards(game.dealerCards) : `\`${game.dealerCards[0].name}\`  ❓`}\n` +
+            (finished
+                ? `🎯 **Toplam:** ${bjTotal(game.dealerCards)}\n\n`
+                : '\n') +
+            (result || '🟢 Kart çekebilir veya durabilirsin.')
+        )
+        .setFooter({ text: 'XRX SYSTEM • BLACKJACK' });
+
+    return embed;
+}
+
+async function bjFinish(interaction, game, result) {
+    while (bjTotal(game.dealerCards) < 17) {
+        game.dealerCards.push(bjDraw());
+    }
+
+    const playerTotal = bjTotal(game.playerCards);
+    const dealerTotal = bjTotal(game.dealerCards);
+
+    let kazanc = 0;
+
+    if (playerTotal > 21) {
+        result = '❌ **KAYBETTİN!** 21 sınırını aştın.';
+    } else if (dealerTotal > 21 || playerTotal > dealerTotal) {
+        kazanc = game.bet * 2;
+        result = '🏆 **KAZANDIN!** Tebrikler!';
+    } else if (playerTotal === dealerTotal) {
+        kazanc = game.bet;
+        result = '🤝 **BERABERE!** Bahsin iade edildi.';
+    } else {
+        result = '❌ **KAYBETTİN!** Dealer kazandı.';
+    }
+
+    const data = getUserData(game.userId);
+
+    data.balance += kazanc;
+    saveEconomy();
+
+    blackjackGames.delete(game.userId);
+
+    const embed = bjEmbed(game, true,
+        `${result}\n\n💰 **Ödenen:** ${kazanc.toLocaleString('tr-TR')} XRX Coin`
+    );
+
+    await interaction.update({
+        embeds: [embed],
+        components: [bjButtons(true)]
+    });
+}
+
+// Blackjack komutları
+client.on(Events.InteractionCreate, async interaction => {
+    if (interaction.isChatInputCommand() &&
+        interaction.commandName === 'blackjack') {
+
+        const userId = interaction.user.id;
+        const bet = interaction.options.getInteger('bahis');
+
+        if (blackjackGames.has(userId)) {
+            return interaction.reply({
+                content: '❌ Zaten devam eden bir Blackjack oyunun var.',
+                ephemeral: true
+            });
+        }
+
+        const data = getUserData(userId);
+
+        if (data.balance < bet) {
+            return interaction.reply({
+                content: '❌ Yeterli XRX Coin bakiyen yok.',
+                ephemeral: true
+            });
+        }
+
+        data.balance -= bet;
+        saveEconomy();
+
+        const game = {
+            userId,
+            bet,
+            playerCards: [bjDraw(), bjDraw()],
+            dealerCards: [bjDraw(), bjDraw()]
+        };
+
+        blackjackGames.set(userId, game);
+
+        
+
+        await interaction.reply({
+            embeds: [bjEmbed(game)],
+            components: [bjButtons()]
+        });
+
+        return;
+    }
+
+    if (!interaction.isButton()) return;
+
+    if (!['xrx_bj_hit', 'xrx_bj_stand'].includes(interaction.customId)) return;
+
+    const game = [...blackjackGames.values()].find(
+        g => g.userId === interaction.user.id
+    );
+
+    if (!game) {
+        return interaction.reply({
+            content: '❌ Devam eden bir oyunun yok.',
+            ephemeral: true
+        });
+    }
+
+    if (interaction.message.interactionMetadata?.user?.id &&
+        interaction.message.interactionMetadata.user.id !== interaction.user.id) {
+        return interaction.reply({
+            content: '❌ Bu oyun başka bir oyuncuya ait.',
+            ephemeral: true
+        });
+    }
+
+    if (interaction.customId === 'xrx_bj_hit') {
+        game.playerCards.push(bjDraw());
+
+        if (bjTotal(game.playerCards) >= 21) {
+            return bjFinish(
+                interaction,
+                game,
+                bjTotal(game.playerCards) === 21
+                    ? '🎯 **21!**'
+                    : '❌ **21 sınırını aştın!**'
+            );
+        }
+
+        return interaction.update({
+            embeds: [bjEmbed(game)],
+            components: [bjButtons()]
+        });
+    }
+
+    if (interaction.customId === 'xrx_bj_stand') {
+        return bjFinish(interaction, game, '🛑 Oyuncu durdu.');
+    }
 });
 client.login(process.env.DISCORD_TOKEN);
 

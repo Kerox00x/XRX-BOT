@@ -4,6 +4,7 @@ const { baslatMacTakibi } = require('./maclar');
 
 const fs = require('node:fs');
 const path = require('node:path');
+const sharp = require('sharp');
 
 const {
   Client,
@@ -174,9 +175,10 @@ const SPAM_RESET_MS = 10 * 60 * 1000; // 10 dakika
     .addIntegerOption(option =>
         option
             .setName('bahis')
-            .setDescription('Oynamak istediğin XRX Coin miktarı')
-            .setRequired(true)
-            .setMinValue(1)
+.setDescription('1-10.000 arası gösterim miktarı (Coin kullanılmaz)')
+.setRequired(true)
+.setMinValue(1)
+.setMaxValue(10000)
     ),
     new SlashCommandBuilder()
     .setName('parasil')
@@ -1459,31 +1461,55 @@ client.once('ready', () => {
     });
 });
 // ================================
+
+// ================================
 // XRX BLACKJACK SYSTEM
 // ================================
 
 const blackjackGames = new Map();
 
-const blackjackCards = [
-    { name: 'A', value: 11, emoji: '🂡' },
-    { name: '2', value: 2, emoji: '🂢' },
-    { name: '3', value: 3, emoji: '🂣' },
-    { name: '4', value: 4, emoji: '🂤' },
-    { name: '5', value: 5, emoji: '🂥' },
-    { name: '6', value: 6, emoji: '🂦' },
-    { name: '7', value: 7, emoji: '🂧' },
-    { name: '8', value: 8, emoji: '🂨' },
-    { name: '9', value: 9, emoji: '🂩' },
-    { name: '10', value: 10, emoji: '🂪' },
-    { name: 'J', value: 10, emoji: '🂫' },
-    { name: 'Q', value: 10, emoji: '🂭' },
-    { name: 'K', value: 10, emoji: '🂮' }
+const bjSuits = ['S', 'H', 'D', 'C'];
+const bjRanks = [
+    { name: 'A', value: 11, code: 'A' },
+    { name: '2', value: 2, code: '2' },
+    { name: '3', value: 3, code: '3' },
+    { name: '4', value: 4, code: '4' },
+    { name: '5', value: 5, code: '5' },
+    { name: '6', value: 6, code: '6' },
+    { name: '7', value: 7, code: '7' },
+    { name: '8', value: 8, code: '8' },
+    { name: '9', value: 9, code: '9' },
+    { name: '10', value: 10, code: '0' },
+    { name: 'J', value: 10, code: 'J' },
+    { name: 'Q', value: 10, code: 'Q' },
+    { name: 'K', value: 10, code: 'K' }
 ];
 
-function bjDraw() {
-    return blackjackCards[
-        Math.floor(Math.random() * blackjackCards.length)
-    ];
+function bjCreateDeck() {
+    const deck = [];
+
+    for (const suit of bjSuits) {
+        for (const rank of bjRanks) {
+            deck.push({
+                name: rank.name,
+                value: rank.value,
+                code: rank.code + suit,
+                suit
+            });
+        }
+    }
+
+    // Desteyi karıştır
+    for (let i = deck.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [deck[i], deck[j]] = [deck[j], deck[i]];
+    }
+
+    return deck;
+}
+
+function bjDraw(game) {
+    return game.deck.pop();
 }
 
 function bjTotal(cards) {
@@ -1496,10 +1522,6 @@ function bjTotal(cards) {
     }
 
     return total;
-}
-
-function bjCards(cards) {
-    return cards.map(card => `\`${card.name}\``).join('  ');
 }
 
 function bjButtons(disabled = false) {
@@ -1520,74 +1542,129 @@ function bjButtons(disabled = false) {
     );
 }
 
-function bjEmbed(game, finished = false, result = '') {
+// Kart görselinin dosya adını bul
+function bjGetCardFile(card) {
+    const candidates = card.name === '10'
+        ? [`0${card.suit}.png`, `10${card.suit}.png`]
+        : [`${card.code}.png`];
+
+    return candidates.find(file =>
+        fs.existsSync(path.join(__dirname, 'cards', file))
+    );
+}
+
+// Oyun mesajı ve kart görselleri
+
+async function bjBuildMessage(game, finished = false, result = '') {
+    const dealerShown = finished
+        ? game.dealerCards
+        : [game.dealerCards[0], null];
+
     const embed = new EmbedBuilder()
         .setColor(0x8B5CF6)
         .setTitle('🃏 XRX BLACKJACK')
         .setDescription(
             `👤 **Oyuncu:** <@${game.userId}>\n` +
-            `💰 **Bahis:** ${game.bet.toLocaleString('tr-TR')} XRX Coin\n\n` +
-            `**SENİN KARTLARIN**\n` +
-            `${bjCards(game.playerCards)}\n` +
-            `🎯 **Toplam:** ${bjTotal(game.playerCards)}\n\n` +
-            `**XRX DEALER**\n` +
-            `${finished ? bjCards(game.dealerCards) : `\`${game.dealerCards[0].name}\`  ❓`}\n` +
-            (finished
-                ? `🎯 **Toplam:** ${bjTotal(game.dealerCards)}\n\n`
-                : '\n') +
+            `🎟️ **Oyun miktarı:** ${game.bet.toLocaleString('tr-TR')}\n` +
+            `💰 **Coin bakiyene etkisi:** Yok\n\n` +
+            `**SENİN KARTLARIN:** ${bjTotal(game.playerCards)}\n` +
+            `**XRX DEALER:** ${finished ? bjTotal(game.dealerCards) : 'Gizli'}\n\n` +
             (result || '🟢 Kart çekebilir veya durabilirsin.')
         )
         .setFooter({ text: 'XRX SYSTEM • BLACKJACK' });
 
-    return embed;
+    const cardViews = [...game.playerCards, ...dealerShown];
+    const cardWidth = 100;
+    const cardHeight = 145;
+    const gap = 10;
+
+    const images = [];
+
+    for (const card of cardViews) {
+        const fileName = card ? bjGetCardFile(card) : 'back.png';
+        const filePath = path.join(__dirname, 'cards', fileName);
+
+        if (!fs.existsSync(filePath)) continue;
+
+        const buffer = await sharp(filePath)
+            .resize(cardWidth, cardHeight, { fit: 'contain' })
+            .png()
+            .toBuffer();
+
+        images.push(buffer);
+    }
+
+    const canvasWidth = images.length * cardWidth +
+        Math.max(0, images.length - 1) * gap;
+
+    const combined = await sharp({
+        create: {
+            width: canvasWidth,
+            height: cardHeight,
+            channels: 4,
+            background: { r: 0, g: 0, b: 0, alpha: 0 }
+        }
+    })
+        .composite(images.map((input, index) => ({
+            input,
+            left: index * (cardWidth + gap),
+            top: 0
+        })))
+        .png()
+        .toBuffer();
+
+    return {
+        embeds: [embed.setImage('attachment://blackjack-kartlar.png')],
+        files: [{
+            attachment: combined,
+            name: 'blackjack-kartlar.png'
+        }]
+    };
 }
 
-async function bjFinish(interaction, game, result) {
-    while (bjTotal(game.dealerCards) < 17) {
-        game.dealerCards.push(bjDraw());
+async function bjFinish(interaction, game, result = '') {
+    while (bjTotal(game.dealerCards) < 17 && game.deck.length > 0) {
+        game.dealerCards.push(bjDraw(game));
     }
 
     const playerTotal = bjTotal(game.playerCards);
     const dealerTotal = bjTotal(game.dealerCards);
 
-    let kazanc = 0;
-
     if (playerTotal > 21) {
         result = '❌ **KAYBETTİN!** 21 sınırını aştın.';
     } else if (dealerTotal > 21 || playerTotal > dealerTotal) {
-        kazanc = game.bet * 2;
         result = '🏆 **KAZANDIN!** Tebrikler!';
     } else if (playerTotal === dealerTotal) {
-        kazanc = game.bet;
-        result = '🤝 **BERABERE!** Bahsin iade edildi.';
+        result = '🤝 **BERABERE!** İki tarafın puanı eşit.';
     } else {
         result = '❌ **KAYBETTİN!** Dealer kazandı.';
     }
 
-    const data = getUserData(game.userId);
-
-    data.balance += kazanc;
-    saveEconomy();
-
     blackjackGames.delete(game.userId);
 
-    const embed = bjEmbed(game, true,
-        `${result}\n\n💰 **Ödenen:** ${kazanc.toLocaleString('tr-TR')} XRX Coin`
-    );
+    const message = await bjBuildMessage(game, true, result);
 
     await interaction.update({
-        embeds: [embed],
+        ...message,
         components: [bjButtons(true)]
     });
 }
 
 // Blackjack komutları
 client.on(Events.InteractionCreate, async interaction => {
-    if (interaction.isChatInputCommand() &&
-        interaction.commandName === 'blackjack') {
-
+    if (
+        interaction.isChatInputCommand() &&
+        interaction.commandName === 'blackjack'
+    ) {
         const userId = interaction.user.id;
         const bet = interaction.options.getInteger('bahis');
+
+        if (bet < 1 || bet > 10000) {
+            return interaction.reply({
+                content: '❌ Miktar 1 ile 10.000 arasında olmalı.',
+                ephemeral: true
+            });
+        }
 
         if (blackjackGames.has(userId)) {
             return interaction.reply({
@@ -1596,44 +1673,56 @@ client.on(Events.InteractionCreate, async interaction => {
             });
         }
 
-        const data = getUserData(userId);
+        const cardsFolder = path.join(__dirname, 'cards');
 
-        if (data.balance < bet) {
+        if (
+            !fs.existsSync(cardsFolder) ||
+            !fs.existsSync(path.join(cardsFolder, 'back.png'))
+        ) {
             return interaction.reply({
-                content: '❌ Yeterli XRX Coin bakiyen yok.',
+                content: '❌ Kart görselleri bulunamadı. cards klasörünü kontrol et.',
                 ephemeral: true
             });
         }
 
-        data.balance -= bet;
-        saveEconomy();
-
         const game = {
             userId,
             bet,
-            playerCards: [bjDraw(), bjDraw()],
-            dealerCards: [bjDraw(), bjDraw()]
+            deck: bjCreateDeck(),
+            playerCards: [],
+            dealerCards: []
         };
+
+        game.playerCards.push(bjDraw(game), bjDraw(game));
+        game.dealerCards.push(bjDraw(game), bjDraw(game));
 
         blackjackGames.set(userId, game);
 
-        
+        const message = await bjBuildMessage(game);
 
-        await interaction.reply({
-            embeds: [bjEmbed(game)],
-            components: [bjButtons()]
-        });
+        try {
+            const reply = await interaction.reply({
+                ...message,
+                components: [bjButtons()],
+                fetchReply: true
+            });
+
+            game.messageId = reply.id;
+        } catch (error) {
+            blackjackGames.delete(userId);
+            console.error('Blackjack başlatma hatası:', error);
+        }
 
         return;
     }
 
     if (!interaction.isButton()) return;
 
-    if (!['xrx_bj_hit', 'xrx_bj_stand'].includes(interaction.customId)) return;
+    if (!['xrx_bj_hit', 'xrx_bj_stand'].includes(interaction.customId)) {
+        return;
+    }
 
-    const game = [...blackjackGames.values()].find(
-        g => g.userId === interaction.user.id
-    );
+    const game = blackjackGames.get(interaction.user.id);
 
     if (!game) {
         return interaction.reply({
@@ -1642,8 +1731,7 @@ client.on(Events.InteractionCreate, async interaction => {
         });
     }
 
-    if (interaction.message.interactionMetadata?.user?.id &&
-        interaction.message.interactionMetadata.user.id !== interaction.user.id) {
+    if (game.messageId !== interaction.message.id) {
         return interaction.reply({
             content: '❌ Bu oyun başka bir oyuncuya ait.',
             ephemeral: true
@@ -1651,20 +1739,20 @@ client.on(Events.InteractionCreate, async interaction => {
     }
 
     if (interaction.customId === 'xrx_bj_hit') {
-        game.playerCards.push(bjDraw());
-
-        if (bjTotal(game.playerCards) >= 21) {
-            return bjFinish(
-                interaction,
-                game,
-                bjTotal(game.playerCards) === 21
-                    ? '🎯 **21!**'
-                    : '❌ **21 sınırını aştın!**'
-            );
+        if (game.deck.length === 0) {
+            return bjFinish(interaction, game);
         }
 
+        game.playerCards.push(bjDraw(game));
+
+        if (bjTotal(game.playerCards) >= 21) {
+            return bjFinish(interaction, game);
+        }
+
+        const message = await bjBuildMessage(game);
+
         return interaction.update({
-            embeds: [bjEmbed(game)],
+            ...message,
             components: [bjButtons()]
         });
     }
@@ -1673,6 +1761,7 @@ client.on(Events.InteractionCreate, async interaction => {
         return bjFinish(interaction, game, '🛑 Oyuncu durdu.');
     }
 });
+
 client.login(process.env.DISCORD_TOKEN);
 
 client.once('clientReady', () => {

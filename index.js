@@ -4,13 +4,7 @@ const { baslatMacTakibi } = require('./maclar');
 
 const fs = require('node:fs');
 const path = require('node:path');
-let sharp = null;
-
-try {
-    sharp = require('sharp');
-} catch (error) {
-    console.log('Sharp bulunamadı. Alternatif kart görünümü kullanılacak.');
-}
+const Jimp = require('jimp');
 
 const {
   Client,
@@ -1580,34 +1574,9 @@ async function bjBuildMessage(game, finished = false, result = '') {
         .setFooter({ text: 'XRX SYSTEM • BLACKJACK' });
 
     const cardViews = [...game.playerCards, ...dealerShown];
-    if (!sharp) {
-    const embeds = [embed];
-    const files = [];
-
-    for (const card of cardViews) {
-        const fileName = card ? bjGetCardFile(card) : 'back.png';
-        const filePath = path.join(__dirname, 'cards', fileName);
-
-        if (!fs.existsSync(filePath)) continue;
-
-        embeds.push(
-            new EmbedBuilder()
-                .setColor(0x8B5CF6)
-                .setImage(`attachment://${fileName}`)
-        );
-
-        files.push({
-            attachment: filePath,
-            name: fileName
-        });
-    }
-
-    return { embeds, files };
-}
     const cardWidth = 100;
     const cardHeight = 145;
     const gap = 10;
-
     const images = [];
 
     for (const card of cardViews) {
@@ -1616,32 +1585,21 @@ async function bjBuildMessage(game, finished = false, result = '') {
 
         if (!fs.existsSync(filePath)) continue;
 
-        const buffer = await sharp(filePath)
-            .resize(cardWidth, cardHeight, { fit: 'contain' })
-            .png()
-            .toBuffer();
-
-        images.push(buffer);
+        const image = await Jimp.read(filePath);
+        image.resize(cardWidth, cardHeight);
+        images.push(image);
     }
 
-    const canvasWidth = images.length * cardWidth +
-        Math.max(0, images.length - 1) * gap;
+    const canvasWidth =
+        images.length * cardWidth + Math.max(0, images.length - 1) * gap;
 
-    const combined = await sharp({
-        create: {
-            width: canvasWidth,
-            height: cardHeight,
-            channels: 4,
-            background: { r: 0, g: 0, b: 0, alpha: 0 }
-        }
-    })
-        .composite(images.map((input, index) => ({
-            input,
-            left: index * (cardWidth + gap),
-            top: 0
-        })))
-        .png()
-        .toBuffer();
+    const canvas = new Jimp(canvasWidth, cardHeight, 0x00000000);
+
+    images.forEach((image, index) => {
+        canvas.composite(image, index * (cardWidth + gap), 0);
+    });
+
+    const combined = await canvas.getBufferAsync(Jimp.MIME_PNG);
 
     return {
         embeds: [embed.setImage('attachment://blackjack-kartlar.png')],
@@ -1651,8 +1609,38 @@ async function bjBuildMessage(game, finished = false, result = '') {
         }]
     };
 }
+async function bjFinishAfterDefer(interaction, game) {
+    while (bjTotal(game.dealerCards) < 17 && game.deck.length > 0) {
+        game.dealerCards.push(bjDraw(game));
+    }
 
+    const playerTotal = bjTotal(game.playerCards);
+    const dealerTotal = bjTotal(game.dealerCards);
+
+    let result = '';
+
+    if (playerTotal > 21) {
+        result = '❌ **KAYBETTİN!** 21 sınırını aştın.';
+    } else if (dealerTotal > 21 || playerTotal > dealerTotal) {
+        result = '🏆 **KAZANDIN!** Tebrikler!';
+    } else if (playerTotal === dealerTotal) {
+        result = '🤝 **BERABERE!** İki tarafın puanı eşit.';
+    } else {
+        result = '❌ **KAYBETTİN!** Dealer kazandı.';
+    }
+
+    blackjackGames.delete(game.userId);
+
+    const message = await bjBuildMessage(game, true, result);
+
+    return interaction.editReply({
+        ...message,
+        components: [bjButtons(true)]
+    });
+}
 async function bjFinish(interaction, game, result = '') {
+    await interaction.deferUpdate();
+
     while (bjTotal(game.dealerCards) < 17 && game.deck.length > 0) {
         game.dealerCards.push(bjDraw(game));
     }
@@ -1674,7 +1662,7 @@ async function bjFinish(interaction, game, result = '') {
 
     const message = await bjBuildMessage(game, true, result);
 
-    await interaction.update({
+    await interaction.editReply({
         ...message,
         components: [bjButtons(true)]
     });
@@ -1728,21 +1716,21 @@ client.on(Events.InteractionCreate, async interaction => {
 
         blackjackGames.set(userId, game);
 
-        const message = await bjBuildMessage(game);
-
         try {
-            const reply = await interaction.reply({
-                ...message,
-                components: [bjButtons()],
-                fetchReply: true
-            });
+    await interaction.deferReply();
 
-            game.messageId = reply.id;
-        } catch (error) {
-            blackjackGames.delete(userId);
-            console.error('Blackjack başlatma hatası:', error);
-        }
+    const message = await bjBuildMessage(game);
 
+    const reply = await interaction.editReply({
+        ...message,
+        components: [bjButtons()]
+    });
+
+    game.messageId = reply.id;
+} catch (error) {
+    blackjackGames.delete(userId);
+    console.error('Blackjack başlatma hatası:', error);
+}
         return;
     }
 
@@ -1769,27 +1757,29 @@ client.on(Events.InteractionCreate, async interaction => {
     }
 
     if (interaction.customId === 'xrx_bj_hit') {
-        if (game.deck.length === 0) {
-            return bjFinish(interaction, game);
-        }
+    await interaction.deferUpdate();
 
-        game.playerCards.push(bjDraw(game));
-
-        if (bjTotal(game.playerCards) >= 21) {
-            return bjFinish(interaction, game);
-        }
-
-        const message = await bjBuildMessage(game);
-
-        return interaction.update({
-            ...message,
-            components: [bjButtons()]
-        });
+    if (game.deck.length === 0) {
+        return bjFinishAfterDefer(interaction, game);
     }
 
-    if (interaction.customId === 'xrx_bj_stand') {
-        return bjFinish(interaction, game, '🛑 Oyuncu durdu.');
+    game.playerCards.push(bjDraw(game));
+
+    if (bjTotal(game.playerCards) >= 21) {
+        return bjFinishAfterDefer(interaction, game);
     }
+
+    const message = await bjBuildMessage(game);
+
+    return interaction.editReply({
+        ...message,
+        components: [bjButtons()]
+    });
+}
+
+if (interaction.customId === 'xrx_bj_stand') {
+    return bjFinish(interaction, game, '🛑 Oyuncu durdu.');
+}
 });
 
 client.login(process.env.DISCORD_TOKEN);

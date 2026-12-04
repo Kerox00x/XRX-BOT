@@ -1,0 +1,1687 @@
+
+require('dotenv').config();
+const { baslatMacTakibi } = require('./maclar');
+
+const fs = require('node:fs');
+const path = require('node:path');
+
+const {
+  Client,
+  GatewayIntentBits,
+  Events,
+  REST,
+  Routes,
+    SlashCommandBuilder,
+  EmbedBuilder,
+} = require('discord.js');
+const {
+  joinVoiceChannel,
+  createAudioPlayer,
+  createAudioResource,
+  AudioPlayerStatus,
+  VoiceConnectionStatus,
+  entersState
+} = require('@discordjs/voice');
+
+const ffmpegPath = process.platform === 'android'
+  ? '/data/data/com.termux/files/usr/bin/ffmpeg'
+  : require('ffmpeg-static');
+
+
+const ECONOMY_FILE = path.join(__dirname, 'xrx_ekonomi.json');
+
+const OWNER_ID = '1020319483891568712';
+const KAYITLI_ROL_ID = '1574079359055040674';
+const YETKILI_ROL_ID = '1502581042140155985';
+
+async function rolKontrol(interaction, rolId) {
+    if (
+        interaction.user.id !== OWNER_ID &&
+        !interaction.member.roles.cache.has(rolId)
+    ) {
+        await interaction.reply({
+            content: '❌ Bu komutu kullanma yetkin yok.',
+            ephemeral: true
+        });
+        return false;
+    }
+
+    return true;
+}
+
+let economy = { users: {} };
+
+if (fs.existsSync(ECONOMY_FILE)) {
+    try {
+        economy = JSON.parse(fs.readFileSync(ECONOMY_FILE, 'utf8'));
+    } catch {
+        economy = { users: {} };
+    }
+}
+
+economy.users ??= {};
+
+function getUserData(userId) {
+    if (!economy.users[userId]) {
+        economy.users[userId] = {
+            balance: 0,
+            lastDaily: 0
+        };
+    }
+
+    return economy.users[userId];
+}
+
+function saveEconomy() {
+    fs.writeFileSync(
+        ECONOMY_FILE,
+        JSON.stringify(economy, null, 2)
+    );
+}
+
+const MUSIC_VOICE_CHANNEL_ID = '1565642176564695140';
+
+const {
+  ActionRowBuilder,
+  StringSelectMenuBuilder,
+  ButtonBuilder,
+  ButtonStyle,
+  ChannelType,
+  PermissionFlagsBits
+} = require('discord.js');
+
+const ticketCategories = [
+  {
+    label: 'Discord Sorunu',
+    description: 'Discord ile ilgili sorunlar',
+    value: 'discord',
+    emoji: '🎮'
+  },
+  {
+    label: 'Üye Şikâyeti',
+    description: 'Bir üyeyi şikâyet et',
+    value: 'uye',
+    emoji: '🚨'
+  },
+  {
+    label: 'Yetkili Şikâyeti',
+    description: 'Bu ticket yalnızca Owner yetkilileri tarafından görüntülenir.',
+    value: 'yetkili',
+    emoji: '⚖️'
+  },
+  {
+    label: 'Diğer',
+    description: 'Diğer destek talepleri',
+    value: 'diger',
+    emoji: '🎫'
+  }
+];
+
+const ticketMenu = new ActionRowBuilder()
+  .addComponents(
+    new StringSelectMenuBuilder()
+      .setCustomId('xrx_ticket_select')
+      .setPlaceholder('📋 Bir kategori seç')
+      .addOptions(ticketCategories)
+  );
+
+const client = new Client({
+  intents: [
+    GatewayIntentBits.Guilds,
+    GatewayIntentBits.GuildMembers,
+    GatewayIntentBits.GuildMessages,
+    GatewayIntentBits.MessageContent,
+    GatewayIntentBits.GuildVoiceStates
+  ]
+});
+let musicConnection = null;
+let musicPlayer = null;
+let currentStation = null;
+
+const MUSIC_STATIONS = {
+  xrx_music_trrap: {
+    name: 'Türkçe Rap',
+    url: 'https://stream.xradio.com.tr:8770/stream'
+  },
+  xrx_music_trpop: {
+    name: 'Türkçe Pop',
+    url: 'RADYO_YAYIN_ADRESI'
+  },
+  xrx_music_foreign: {
+    name: 'Yabancı Rap',
+    url: 'RADYO_YAYIN_ADRESI'
+  }
+};
+
+// Mesaj sayıları sadece RAM'de tutulur, dosyaya kaydedilmez.
+let messageCounts = {};
+
+
+
+// XRX Anti-Spam — geçici bellek, dosyaya kayıt yok
+const spamTracker = new Map();
+
+const SPAM_WINDOW_MS = 6000;
+const SPAM_LIMIT = 5;
+const SPAM_RESET_MS = 10 * 60 * 1000; // 10 dakika
+
+// Slash komutu
+
+   const commands = [
+    new SlashCommandBuilder()
+    .setName('blackjack')
+    .setDescription('XRX Blackjack oyununu başlatır')
+    .addIntegerOption(option =>
+        option
+            .setName('bahis')
+            .setDescription('Oynamak istediğin XRX Coin miktarı')
+            .setRequired(true)
+            .setMinValue(1)
+    ),
+    new SlashCommandBuilder()
+    .setName('parasil')
+    .setDescription('Bir üyeden XRX Coin siler')
+    .addUserOption(option =>
+        option.setName('uye')
+            .setDescription('Parasından kesilecek üye')
+            .setRequired(true)
+    )
+    .addIntegerOption(option =>
+        option.setName('miktar')
+            .setDescription('Silinecek Coin miktarı')
+            .setRequired(true)
+            .setMinValue(1)
+    ),
+    new SlashCommandBuilder()
+        .setName('mesajlar')
+        .setDescription('En çok mesaj atan ilk 10 üyeyi gösterir'),
+
+new SlashCommandBuilder()
+  .setName('cevir')
+  .setDescription('XRX slot makinesini çevirir'),
+    new SlashCommandBuilder()
+        .setName('guvenlik')
+        .setDescription('Bir Discord hesabının güvenlik risklerini kontrol eder')
+        .addUserOption(option =>
+            option
+                .setName('uye')
+                .setDescription('Kontrol edilecek Discord üyesi')
+                .setRequired(true)
+                
+        ),
+            new SlashCommandBuilder()
+        .setName('ticketpanel')
+        .setDescription('XRX destek panelini oluşturur'),
+
+    new SlashCommandBuilder()
+        .setName('etkinlik')
+        .setDescription('Yeni bir XRX etkinliği oluşturur')
+        .addStringOption(option =>
+            option
+                .setName('ad')
+                .setDescription('Etkinliğin adı')
+                .setRequired(true)
+        )
+        .addStringOption(option =>
+            option
+                        .setName('odul')
+        .setDescription('Etkinliğin ödülü')
+        .setRequired(true)
+)
+.addIntegerOption(option =>
+    option
+        .setName('sure')
+        .setDescription('Etkinlik kaç dakika sürecek?')
+        .setRequired(true)
+        .setMinValue(1)
+        .setMaxValue(10080)
+),
+
+        
+    new SlashCommandBuilder()
+        .setName('etkinlikbitir')
+        .setDescription('Etkinliği bitirir ve kazananı duyurur')
+        .addStringOption(option =>
+            option
+                .setName('kazanan')
+                .setDescription('Kazanan kişinin Discord kullanıcı IDsi')
+                .setRequired(true)
+        ),
+            new SlashCommandBuilder()
+        .setName('başvurupanel')
+        .setDescription('XRX özel rol başvuru panelini oluşturur'),
+
+
+    new SlashCommandBuilder()
+        .setName('bakiye')
+        .setDescription('XRX Coin bakiyeni gösterir'),
+
+    new SlashCommandBuilder()
+        .setName('gunluk')
+        .setDescription('Günlük 1000 XRX Coin ödülünü alır'),
+
+    new SlashCommandBuilder()
+        .setName('paraver')
+        .setDescription('Bir üyeye XRX Coin verir')
+        .addUserOption(option =>
+            option.setName('uye')
+                .setDescription('Para verilecek üye')
+                .setRequired(true)
+        )
+        .addIntegerOption(option =>
+            option.setName('miktar')
+                .setDescription('Verilecek Coin miktarı')
+                .setRequired(true)
+                .setMinValue(1)
+        ),
+
+    new SlashCommandBuilder()
+        .setName('top10')
+        .setDescription('En zengin 10 XRX üyesini gösterir'),
+
+
+             new SlashCommandBuilder()
+        .setName('musicpanel')
+        .setDescription('XRX müzik panelini oluşturur')
+        
+];
+
+client.once(Events.ClientReady, async () => {
+  console.log(`${client.user.tag} aktif oldu!`);
+
+  if (!process.env.GUILD_ID) {
+    console.error('.env dosyasında GUILD_ID eksik!');
+    return;
+  }
+
+  try {
+    const rest = new REST({ version: '10' })
+      .setToken(process.env.DISCORD_TOKEN);
+
+    await rest.put(
+      Routes.applicationGuildCommands(
+        client.user.id,
+        process.env.GUILD_ID
+      ),
+      { body: commands.map(command => command.toJSON()) }
+    );
+
+    console.log('/mesajlar komutu kaydedildi!');
+  } catch (error) {
+    console.error('Komut kaydedilemedi:', error);
+  }
+});
+
+// Hoş geldin mesajı
+client.on(Events.GuildMemberAdd, member => {
+  const kanal = member.guild.systemChannel;
+
+  if (kanal) {
+    kanal.send(`Hoş geldin ${member}! XRX ailesine hoş geldin!`);
+  }
+});
+
+// Mesajları say ve eski cevapları koru
+client.on(Events.MessageCreate, async message => {
+  if (message.author.bot || !message.guild) return;
+    // XRX ANTİ-SPAM
+  const spamKey = `${message.guild.id}:${message.author.id}`;
+  const now = Date.now();
+
+  let spam = spamTracker.get(spamKey);
+
+  if (!spam) {
+    spam = {
+      recent: [],
+      violations: 0,
+      lastViolationAt: 0,
+      active: false
+    };
+
+    spamTracker.set(spamKey, spam);
+  }
+
+  // Son 3 saniyedeki mesajları tut
+  spam.recent = spam.recent.filter(
+    item => now - item.time < SPAM_WINDOW_MS
+  );
+
+  spam.recent.push({
+    time: now,
+    message: message
+  });
+
+  if (spam.recent.length < SPAM_LIMIT) {
+    spam.active = false;
+  }
+
+  // 3 saniyede 5 mesaj: yalnızca bir kez ceza ver
+  if (spam.recent.length >= SPAM_LIMIT && !spam.active) {
+    spam.active = true;
+
+    // Son ihlalden 10 dakika geçtiyse ceza sayacını sıfırla
+    if (now - spam.lastViolationAt >= SPAM_RESET_MS) {
+      spam.violations = 0;
+    }
+
+    spam.violations++;
+    spam.lastViolationAt = now;
+
+    const ceza = Math.min(spam.violations, 3);
+
+    // Spam yapan üyenin son mesajlarını sil
+    await message.channel.bulkDelete(
+      spam.recent.map(item => item.message),
+      true
+    ).catch(error => {
+      console.error('XRX Anti-Spam mesaj silme hatası:', error);
+    });
+
+    if (ceza >= 3) {
+      let timeoutBasarili = false;
+
+      try {
+        await message.member.timeout(
+          5 * 60 * 1000,
+          'XRX Anti-Spam: 3. ihlal'
+        );
+
+        timeoutBasarili = true;
+      } catch (error) {
+        console.error('XRX Anti-Spam timeout hatası:', error);
+      }
+
+      await message.channel.send(
+        `🔨 **XRX | Anti-Spam**\n` +
+        `👤 Üye: ${message.author}\n` +
+        `⚠️ Ceza: **3/3**\n` +
+        `📝 Sebep: Mesaj spamı\n` +
+        (timeoutBasarili
+          ? '⏳ **5 dakika zaman aşımı uygulandı.**'
+          : '❌ Timeout uygulanamadı. Botun izinlerini kontrol edin.')
+      ).catch(() => {});
+
+      // Üçüncü cezadan sonra yeni seri için sıfırla
+      spam.violations = 0;
+    } else {
+      await message.channel.send(
+        `⚠️ **XRX | Anti-Spam**\n` +
+        `👤 Üye: ${message.author}\n` +
+        `⚠️ Ceza: **3/${ceza}**\n` +
+        `📝 Sebep: Mesaj spamı\n` +
+        (ceza === 1
+          ? 'İlk ihlal: Uyarı verildi.'
+          : 'İkinci ihlal: Son uyarı!')
+      ).catch(() => {});
+    }
+  }
+  
+  const guildId = message.guild.id;
+  
+  const userId = message.author.id;
+
+  if (!messageCounts[guildId]) {
+    messageCounts[guildId] = {};
+  }
+
+  messageCounts[guildId][userId] =
+    (messageCounts[guildId][userId] || 0) + 1;
+
+  
+  const yazi = message.content.trim()
+    .toLocaleLowerCase('tr-TR')
+    .replace(/ı/g, 'i');
+
+  if (['sa', 'naber'].includes(yazi)) {
+  if (yazi === 'sa') message.reply('Aleyküm selam');
+  if (yazi === 'naber') message.reply('İyilik senden');
+}
+
+if (['günaydın', 'gunaydin', 'günaydin', 'gunaydın'].includes(yazi)) {
+  message.reply('Günaydın Uykucu ☀️');
+}
+});
+
+
+client.on(Events.InteractionCreate, async interaction => {
+  if (!interaction.isChatInputCommand()) return;
+  if (interaction.commandName !== 'cevir') return;
+  if (!await rolKontrol(interaction, '1574079359055040674')) return;
+
+  if (interaction.channelId !== '1571459405092880534') {
+    return interaction.reply({
+      content: '❌ Bu komutu sadece slot kanalında kullanabilirsin.',
+      ephemeral: true
+    });
+  }
+
+  const meyveler = ['🍌', '🍎', '🍒', '🍋', '🍇', '🍉', '🥝'];
+
+  const rastgeleMeyve = () =>
+    meyveler[Math.floor(Math.random() * meyveler.length)];
+
+  const sonuc = [
+    rastgeleMeyve(),
+    rastgeleMeyve(),
+    rastgeleMeyve()
+  ];
+
+  const makaralar = ['❔', '❔', '❔'];
+
+  await interaction.reply(
+    '🎰 **XRX SLOT MACHINE**\n\n' +
+    `**[ ${makaralar.join(' | ')} ]**\n\n` +
+    '⏳ Çevriliyor...'
+  );
+
+  for (let adim = 0; adim < 4; adim++) {
+    makaralar[0] = adim < 2 ? rastgeleMeyve() : sonuc[0];
+    makaralar[1] = adim < 3 ? rastgeleMeyve() : sonuc[1];
+    makaralar[2] = adim < 3 ? rastgeleMeyve() : sonuc[2];
+
+    await new Promise(resolve => setTimeout(resolve, 650));
+
+    await interaction.editReply(
+      '🎰 **XRX SLOT MACHINE**\n\n' +
+      `**[ ${makaralar.join(' | ')} ]**\n\n` +
+      (adim === 3
+        ? sonuc[0] === sonuc[1] && sonuc[1] === sonuc[2]
+          ? '💥 **JACKPOT!** 💥'
+          : '🎉 **Sonuç belli oldu!**'
+        : '⏳ Çevriliyor...')
+    );
+  }
+});
+
+
+// /mesajlar komutu
+// /bakiye komutu
+// /gunluk komutu
+// /paraver komutu
+// /top10 komutu
+// /parasil komutu
+client.on(Events.InteractionCreate, async interaction => {
+    if (!interaction.isChatInputCommand()) return;
+    if (interaction.commandName !== 'parasil') return;
+
+    if (!await rolKontrol(interaction, YETKILI_ROL_ID)) return;
+
+    const uye = interaction.options.getUser('uye');
+    const miktar = interaction.options.getInteger('miktar');
+    const data = getUserData(uye.id);
+
+    if (data.balance < miktar) {
+        return interaction.reply({
+            content: '❌ Bu üyenin yeterli XRX Coin bakiyesi yok.',
+            ephemeral: true
+        });
+    }
+
+    data.balance -= miktar;
+    saveEconomy();
+
+    await interaction.reply({
+        content: `✅ ${uye} kullanıcısından **${miktar.toLocaleString('tr-TR')} XRX Coin** silindi.`
+    });
+});
+
+client.on(Events.InteractionCreate, async interaction => {
+    if (!interaction.isChatInputCommand()) return;
+    if (interaction.commandName !== 'top10') return;
+
+    if (!await rolKontrol(interaction, '1574079359055040674')) return;
+
+    const siralama = Object.entries(economy.users)
+        .sort((a, b) => b[1].balance - a[1].balance)
+        .slice(0, 10);
+
+    if (siralama.length === 0) {
+        return interaction.reply({
+            content: 'Henüz sıralamada kimse yok.'
+        });
+    }
+
+    const liste = siralama.map(([userId, data], index) =>
+        `**${index + 1}.** <@${userId}> — **${data.balance.toLocaleString('tr-TR')} Coin**`
+    ).join('\n');
+
+    await interaction.reply({
+        content: `🏆 **XRX TOP 10 ZENGİNLER**\n\n${liste}`
+    });
+});
+client.on(Events.InteractionCreate, async interaction => {
+    if (!interaction.isChatInputCommand()) return;
+    if (interaction.commandName !== 'paraver') return;
+
+    if (interaction.user.id !== OWNER_ID) {
+        return interaction.reply({
+            content: '❌ Bu komutu sadece sunucu sahibi kullanabilir.',
+            ephemeral: true
+        });
+    }
+
+    const uye = interaction.options.getUser('uye');
+    const miktar = interaction.options.getInteger('miktar');
+
+    const data = getUserData(uye.id);
+    data.balance += miktar;
+    saveEconomy();
+
+    await interaction.reply({
+        content: `✅ ${uye} kullanıcısına **${miktar.toLocaleString('tr-TR')} XRX Coin** verildi.`
+    });
+});
+client.on(Events.InteractionCreate, async interaction => {
+    if (!interaction.isChatInputCommand()) return;
+    if (interaction.commandName !== 'gunluk') return;
+
+    if (!await rolKontrol(interaction, '1574079359055040674')) return;
+
+    const data = getUserData(interaction.user.id);
+    const bekleme = 24 * 60 * 60 * 1000;
+    const kalan = bekleme - (Date.now() - data.lastDaily);
+
+    if (kalan > 0) {
+        const saat = Math.floor(kalan / 3600000);
+        const dakika = Math.floor((kalan % 3600000) / 60000);
+
+        return interaction.reply({
+            content: `⏳ Günlük ödülünü tekrar almak için **${saat} saat ${dakika} dakika** beklemelisin.`,
+            ephemeral: true
+        });
+    }
+
+    data.balance += 1000;
+    data.lastDaily = Date.now();
+    saveEconomy();
+
+    await interaction.reply({
+        content: '🎁 Günlük ödülün: **1.000 XRX Coin**!'
+    });
+});
+client.on(Events.InteractionCreate, async interaction => {
+    if (!interaction.isChatInputCommand()) return;
+    if (interaction.commandName !== 'bakiye') return;
+
+    if (!await rolKontrol(interaction, '1574079359055040674')) return;
+
+    const data = getUserData(interaction.user.id);
+
+    await interaction.reply({
+        content: `💰 **XRX Coin Bakiyen:** ${data.balance.toLocaleString('tr-TR')} Coin`
+    });
+});
+client.on(Events.InteractionCreate, async interaction => {
+  if (!interaction.isChatInputCommand()) return;
+  if (interaction.commandName !== 'mesajlar') return;
+
+  const counts = messageCounts[interaction.guildId] || {};
+
+  const top = Object.entries(counts)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 10);
+
+  const embed = new EmbedBuilder()
+    .setColor(0x8B5CF6)
+    .setTitle('🏆 XRX | En Çok Mesaj Atanlar')
+    .setDescription(
+      top.length
+        ? top.map(([id, count], index) =>
+            `**${index + 1}.** <@${id}> — **${count}** mesaj`
+          ).join('\n')
+        : 'Henüz mesaj kaydı yok. Mesajlar geldikçe sıralama oluşacak.'
+    )
+    .setFooter({ text: 'XRX • Mesaj sıralaması' });
+
+  await interaction.reply({ embeds: [embed] });
+});
+client.on(Events.InteractionCreate, async interaction => {
+  if (!interaction.isChatInputCommand()) return;
+  if (interaction.commandName !== 'guvenlik') return;
+  if (!await rolKontrol(interaction, '1502581042140155985')) return;
+
+  const member = interaction.options.getUser('uye');
+  const guildMember = await interaction.guild.members.fetch(member.id);
+
+  const hesapTarihi = Math.floor(member.createdTimestamp / 1000);
+  const katilmaTarihi = Math.floor(guildMember.joinedTimestamp / 1000);
+  const hesapYasi = Math.floor(
+    (Date.now() - member.createdTimestamp) / 86400000
+  );
+
+  const embed = new EmbedBuilder()
+    .setColor(0x8B5CF6)
+    .setTitle('🛡️ XRX | Güvenlik Raporu')
+    .setThumbnail(member.displayAvatarURL())
+    .addFields(
+      { name: '👤 Üye', value: `${member}`, inline: false },
+      { name: '📅 Hesap oluşturulma', value: `<t:${hesapTarihi}:F>`, inline: false },
+      { name: '📥 Sunucuya katılma', value: `<t:${katilmaTarihi}:F>`, inline: false },
+      { name: '⏳ Hesap yaşı', value: `${hesapYasi} gün`, inline: true },
+      {
+        name: '🔎 Kontrol',
+        value: hesapYasi < 7
+          ? '⚠️ Çok yeni hesap — dikkatli inceleyin.'
+          : hesapYasi < 30
+            ? '🟡 Yeni hesap — ek kontrol önerilir.'
+            : '✅ Hesap 30 günden eski.',
+        inline: true
+      }
+    )
+    .setFooter({ text: 'XRX • Otomatik güvenlik kontrolü' });
+
+  await interaction.reply({ embeds: [embed], ephemeral: true });
+});
+
+client.on(Events.InteractionCreate, async interaction => {
+  if (!interaction.isChatInputCommand()) return;
+  if (interaction.commandName !== 'etkinlik') return;
+  if (!await rolKontrol(interaction, '1502581042140155985')) return;
+
+  const ad = interaction.options.getString('ad');
+  const odul = interaction.options.getString('odul');
+  const sure = interaction.options.getInteger('sure');
+
+  const { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder } = require('discord.js');
+
+  const embed = new EmbedBuilder()
+    .setColor(0x8B5CF6)
+    .setTitle(`🎉 ${ad}`)
+    .setDescription(
+      `**XRX ETKİNLİĞİ**\n\n` +
+      `🏆 **Ödül:** ${odul}\n\n` +
+      `Katılmak için aşağıdaki butona bas!`
+    )
+    .addFields({
+      name: '👥 Katılımcılar',
+      value: 'Henüz katılımcı yok.'
+    })
+    .setFooter({ text: 'XRX SYSTEM • Etkinlik' });
+
+  const row = new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId('xrx_etkinlik_katil')
+      .setLabel('Katıl')
+      .setEmoji('🎉')
+      .setStyle(ButtonStyle.Success),
+    new ButtonBuilder()
+      .setCustomId('xrx_etkinlik_ayril')
+      .setLabel('Ayrıl')
+      .setEmoji('🚪')
+      .setStyle(ButtonStyle.Secondary)
+  );
+const bitisZamani = Date.now() + sure * 60 * 1000;
+  await interaction.reply({
+    embeds: [embed],
+    components: [row]
+  });
+  
+  const etkinlikMesaji = await interaction.fetchReply();
+  console.log('XRX GERİ SAYIM BAŞLADI:', etkinlikMesaji.id, 'Süre:', sure);
+
+  const zamanlayici = setInterval(async () => {
+    try {
+      const kalan = bitisZamani - Date.now();
+      const mesaj = await interaction.channel.messages.fetch(etkinlikMesaji.id);
+      const guncelEmbed = EmbedBuilder.from(mesaj.embeds[0]);
+
+      if (kalan <= 0) {
+        clearInterval(zamanlayici);
+
+        const katilimcilar =
+          etkinlikKatilimcilari.get(etkinlikMesaji.id) || new Set();
+
+        const liste = [...katilimcilar];
+        const kazanan = liste.length
+          ? liste[Math.floor(Math.random() * liste.length)]
+          : null;
+
+        guncelEmbed
+          .setColor(0x22C55E)
+          .setDescription(
+            `**XRX ETKİNLİĞİ BİTTİ!**\n\n` +
+            `🏆 **Ödül:** ${odul}\n` +
+            (kazanan
+              ? `🎉 **Kazanan:** <@${kazanan}>`
+              : 'Katılımcı olmadığı için kazanan belirlenemedi.')
+          );
+
+        const kapaliSatir = new ActionRowBuilder().addComponents(
+          ...row.components.map(button =>
+            ButtonBuilder.from(button).setDisabled(true)
+          )
+        );
+
+        await mesaj.edit({
+          embeds: [guncelEmbed],
+          components: [kapaliSatir]
+        });
+
+        return;
+      }
+
+      const saniye = Math.floor(kalan / 1000);
+      const dakika = Math.floor(saniye / 60);
+      const kalanSaniye = saniye % 60;
+
+      guncelEmbed.setDescription(
+        `**XRX ETKİNLİĞİ**\n\n` +
+        `🏆 **Ödül:** ${odul}\n` +
+        `🕒 **Bitiş:** <t:${Math.floor(bitisZamani / 1000)}:F>\n` +
+        `⏳ **Kalan:** ${dakika} dakika ${kalanSaniye} saniye\n\n` +
+        `Katılmak için aşağıdaki butona bas!`
+      );
+
+      await mesaj.edit({ embeds: [guncelEmbed] });
+    } catch (error) {
+      clearInterval(zamanlayici);
+      console.error('Etkinlik zamanlayıcı hatası:', error);
+    }
+  }, 10000);
+
+});
+
+client.on(Events.InteractionCreate, async interaction => {
+    if (!interaction.isChatInputCommand()) return;
+    if (interaction.commandName !== 'etkinlikbitir') return;
+
+    if (!await rolKontrol(interaction, '1502581042140155985')) return;
+
+    const kazananId = interaction.options.getString('kazanan');
+
+    if (!kazananId) {
+        return interaction.reply({
+            content: '❌ Kazanan seçilmedi.',
+            ephemeral: true
+        });
+    }
+
+    await interaction.reply({
+        content: `🏆 **XRX ETKİNLİĞİ BİTTİ!**\nKazanan: <@${kazananId}>\nTebrikler! 🎉`
+    });
+});
+
+
+const etkinlikKatilimcilari = new Map();
+
+client.on(Events.InteractionCreate, async interaction => {
+  if (!interaction.isButton()) return;
+
+  const id = interaction.message.id;
+  const kullaniciId = interaction.user.id;
+
+  if (
+    interaction.customId !== 'xrx_etkinlik_katil' &&
+    interaction.customId !== 'xrx_etkinlik_ayril'
+  ) return;
+
+  if (!etkinlikKatilimcilari.has(id)) {
+    etkinlikKatilimcilari.set(id, new Set());
+  }
+
+  const katilimcilar = etkinlikKatilimcilari.get(id);
+
+  if (interaction.customId === 'xrx_etkinlik_katil') {
+    if (katilimcilar.has(kullaniciId)) {
+      await interaction.reply({
+        content: 'Zaten etkinliğe katılmışsın!',
+        ephemeral: true
+      });
+      return;
+    }
+
+    katilimcilar.add(kullaniciId);
+  } else {
+    if (!katilimcilar.has(kullaniciId)) {
+      await interaction.reply({
+        content: 'Zaten katılımcı listesinde değilsin!',
+        ephemeral: true
+      });
+      return;
+    }
+
+    katilimcilar.delete(kullaniciId);
+  }
+
+  const embed = EmbedBuilder.from(interaction.message.embeds[0]);
+
+  embed.setFields({
+    name: '👥 Katılımcılar (' + katilimcilar.size + ')',
+    value: katilimcilar.size
+      ? [...katilimcilar].map((id, i) => `${i + 1}. <@${id}>`).join('\n')
+      : 'Henüz katılımcı yok.'
+  });
+
+  await interaction.update({ embeds: [embed] });
+});
+
+
+
+client.on(Events.InteractionCreate, async interaction => {
+  try {
+    // Ticket panelini gönder
+    if (
+      interaction.isChatInputCommand() &&
+      interaction.commandName === 'ticketpanel'
+    ) {
+      if (!await rolKontrol(interaction, '1502581042140155985')) return;
+      const embed = new EmbedBuilder()
+        .setColor(0x8B5CF6)
+        .setTitle('🎫 XRX | Destek Merkezi')
+        .setDescription(
+          'Desteğe mi ihtiyacın var?\n\n' +
+          'Aşağıdaki menüden bir kategori seçerek destek talebi oluşturabilirsin.'
+        )
+        .setFooter({ text: 'XRX SYSTEM • Destek' });
+
+      await interaction.channel.send({
+        embeds: [embed],
+        components: [ticketMenu]
+      });
+
+      await interaction.reply({
+        content: '✅ Ticket paneli gönderildi!',
+        ephemeral: true
+      });
+      return;
+    }
+
+    // Kategori seçilince özel kanal aç
+    if (
+      interaction.isStringSelectMenu() &&
+      interaction.customId === 'xrx_ticket_select'
+    ) {
+      const selected = ticketCategories.find(
+        category => category.value === interaction.values[0]
+      );
+
+      if (!selected || !interaction.guild) {
+        await interaction.reply({
+          content: '❌ Kategori bulunamadı.',
+          ephemeral: true
+        });
+        return;
+      }
+
+      const channelName =
+        `ticket-${selected.value}-${interaction.user.username}`
+          .toLowerCase()
+          .replace(/[^a-z0-9-]/g, '')
+          .slice(0, 90);
+
+      const ticketChannel = await interaction.guild.channels.create({
+  name: channelName || `ticket-${selected.value}`,
+  type: ChannelType.GuildText,
+  parent: "1510938621136605296",
+  permissionOverwrites: [
+  {
+    id: interaction.guild.id,
+    deny: [PermissionFlagsBits.ViewChannel]
+  },
+  ...(selected.value === 'yetkili'
+    ? [
+        {
+          id: '1502575396066033674',
+          allow: [
+            PermissionFlagsBits.ViewChannel,
+            PermissionFlagsBits.SendMessages,
+            PermissionFlagsBits.ReadMessageHistory
+          ]
+        }
+      ]
+    : [
+        {
+          id: '1563238275848732712',
+          allow: [
+            PermissionFlagsBits.ViewChannel,
+            PermissionFlagsBits.SendMessages,
+            PermissionFlagsBits.ReadMessageHistory
+          ]
+        },
+        {
+          id: '1502581042140155985',
+          allow: [
+            PermissionFlagsBits.ViewChannel,
+            PermissionFlagsBits.SendMessages,
+            PermissionFlagsBits.ReadMessageHistory
+          ]
+        },
+        {
+          id: '1502575696256696512',
+          allow: [
+            PermissionFlagsBits.ViewChannel,
+            PermissionFlagsBits.SendMessages,
+            PermissionFlagsBits.ReadMessageHistory
+          ]
+        }
+      ]),
+  {
+    id: interaction.user.id,
+    allow: [
+      PermissionFlagsBits.ViewChannel,
+      PermissionFlagsBits.SendMessages,
+      PermissionFlagsBits.ReadMessageHistory
+    ]
+  },
+  {
+    id: client.user.id,
+    allow: [
+      PermissionFlagsBits.ViewChannel,
+      PermissionFlagsBits.SendMessages,
+      PermissionFlagsBits.ReadMessageHistory,
+      PermissionFlagsBits.ManageChannels
+    ]
+  }
+]
+      });
+
+      const closeButton = new ActionRowBuilder()
+        .addComponents(
+          new ButtonBuilder()
+            .setCustomId('xrx_ticket_close')
+            .setLabel('Ticket Kapat')
+            .setEmoji('🔒')
+            .setStyle(ButtonStyle.Danger)
+        );
+
+      await ticketChannel.send({
+        content:
+          `Merhaba ${interaction.user}!\n` +
+          `**Kategori:** ${selected.emoji} ${selected.label}\n\n` +
+          'Sorununu burada açıklayabilirsin. Bir yetkili seninle ilgilenecek.',
+        components: [closeButton]
+      });
+
+      await interaction.reply({
+        content: `✅ Ticket kanalın oluşturuldu: ${ticketChannel}`,
+        ephemeral: true
+      });
+      return;
+    }
+
+    
+    // Ticket kapatma butonu
+    if (
+      interaction.isButton() &&
+      interaction.customId === 'xrx_ticket_close'
+    ) {
+      const channel = interaction.channel;
+      const isAdmin = interaction.memberPermissions?.has(
+        PermissionFlagsBits.ManageChannels
+      );
+
+      if (!isAdmin) {
+        const isTicketOwner =
+          channel.permissionOverwrites.cache.has(interaction.user.id);
+          if (!isTicketOwner) {
+  await interaction.reply({
+    content: '❌ Bu ticketı kapatma yetkin yok.',
+    ephemeral: true
+  });
+  return;
+}
+
+await channel.permissionOverwrites.edit(interaction.user.id, {
+  ViewChannel: false,
+  SendMessages: false
+});
+
+await interaction.reply({
+  content: '🔒 Ticket senin için kapatıldı. Yetkililer incelemeye devam edebilir.',
+  ephemeral: true
+});
+return;
+
+        if (!isTicketOwner) {
+          await interaction.reply({
+            content: '❌ Bu ticketı kapatma yetkin yok.',
+            ephemeral: true
+          });
+          return;
+        }
+
+        await channel.permissionOverwrites.edit(interaction.user.id, {
+          ViewChannel: false,
+          SendMessages: false
+        });
+
+        await interaction.reply({
+          content: '🔒 Ticket senin için kapatıldı. Yetkililer incelemeye devam edebilir.',
+          ephemeral: true
+        });
+        return;
+      }
+
+      await interaction.reply({
+        content: '🔒 Ticket kapatılıyor...'
+      });
+
+      setTimeout(() => {
+        channel.delete().catch(console.error);
+      }, 5000);
+      return;
+    }
+
+  } catch (error) {
+    console.error('Ticket hatası:', error);
+
+    if (!interaction.replied && !interaction.deferred) {
+      await interaction.reply({
+        content: '❌ Bir hata oluştu. Bot konsolunu kontrol edin.',
+        ephemeral: true
+      }).catch(() => {});
+    }
+  }
+});
+
+  
+
+client.on(Events.InteractionCreate, async interaction => {
+    if (!interaction.isChatInputCommand()) return;
+    if (interaction.commandName !== 'musicpanel') return;
+    if (!await rolKontrol(interaction, '1502581042140155985')) return;
+
+    const {
+        ActionRowBuilder,
+        ButtonBuilder,
+        ButtonStyle
+    } = require('discord.js');
+    const { createAudioResource: createResource } = require('@discordjs/voice');
+const play = require('play-dl');
+        const embed = new EmbedBuilder()
+        .setColor(0x8B5CF6)
+        .setTitle('🎵 XRX MUSIC SYSTEM')
+        .setDescription(
+            '**XRX Müzik Paneline Hoş Geldin!**\n\n' +
+            '🎧 Aşağıdaki butonlarla müziği kontrol edebilirsin.\n\n' +
+            '**Radyo Kanalları**\n' +
+            '🇹🇷 Türkçe Rap\n' +
+            '🎤 Türkçe Pop\n' +
+            '🌍 Yabancı Rap\n\n' +
+            '**Müzik Kontrolleri**\n' +
+            '➕ Şarkı ekle\n' +
+            '⏸️ Duraklat\n' +
+            '⏭️ Geç\n' +
+            '📜 Sıra'
+        )
+        .setFooter({ text: 'XRX SYSTEM • MUSIC' });
+
+    const row1 = new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+            .setCustomId('xrx_music_trrap')
+            .setLabel('Türkçe Rap')
+            .setEmoji('🇹🇷')
+            .setStyle(ButtonStyle.Primary),
+
+        new ButtonBuilder()
+            .setCustomId('xrx_music_trpop')
+            .setLabel('Türkçe Pop')
+            .setEmoji('🎤')
+            .setStyle(ButtonStyle.Primary),
+
+        new ButtonBuilder()
+            .setCustomId('xrx_music_foreign')
+            .setLabel('Yabancı Rap')
+            .setEmoji('🌍')
+            .setStyle(ButtonStyle.Primary)
+    );
+
+    const row2 = new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+            .setCustomId('xrx_music_add')
+            .setLabel('Şarkı Ekle')
+            .setEmoji('➕')
+            .setStyle(ButtonStyle.Success),
+
+        new ButtonBuilder()
+            .setCustomId('xrx_music_pause')
+            .setLabel('Duraklat')
+            .setEmoji('⏸️')
+            .setStyle(ButtonStyle.Secondary),
+
+        new ButtonBuilder()
+            .setCustomId('xrx_music_skip')
+            .setLabel('Geç')
+            .setEmoji('⏭️')
+            .setStyle(ButtonStyle.Secondary),
+
+        new ButtonBuilder()
+            .setCustomId('xrx_music_queue')
+            .setLabel('Sıra')
+            .setEmoji('📜')
+            .setStyle(ButtonStyle.Secondary)
+    );
+
+    await interaction.reply({
+        embeds: [embed],
+        components: [row1, row2]
+    });
+});
+client.on(Events.InteractionCreate, async interaction => {
+    if (!interaction.isButton()) return;
+    if (interaction.customId.startsWith('xrx_music_')) {
+    await interaction.reply({
+        content: '🎵 Müzik sistemi geçici olarak kapalı.',
+        ephemeral: true
+    });
+    return;
+}
+
+    const station = MUSIC_STATIONS[interaction.customId];
+    if (!station) return;
+
+    try {
+        await interaction.deferReply({ ephemeral: true });
+
+        const voiceChannel = await interaction.guild.channels.fetch('1565642176564695140');
+
+       
+        await entersState(musicConnection, VoiceConnectionStatus.Ready, 20000);
+
+        if (!musicPlayer) {
+            musicPlayer = createAudioPlayer();
+        }
+
+        musicConnection.subscribe(musicPlayer);
+        const { spawn } = require('child_process');
+
+const ffmpeg = spawn(ffmpegPath, [
+    '-reconnect', '1',
+    '-reconnect_streamed', '1',
+    '-reconnect_delay_max', '5',
+    '-i', station.url,
+    '-analyzeduration', '0',
+    '-loglevel', '0',
+    '-f', 's16le',
+    '-ar', '48000',
+    '-ac', '2',
+    'pipe:1'
+]);
+
+const resource = createAudioResource(ffmpeg.stdout, {
+    inputType: 'raw'
+});
+
+musicPlayer.play(resource);
+
+        await interaction.editReply(`🎵 ${station.name} yayını başlatıldı!`);
+return;
+
+    } catch (error) {
+        console.error('Müzik bağlantı hatası:', error);
+
+        await interaction.editReply('❌ Ses kanalına bağlanamadım. Terminali kontrol et.');
+    }
+});
+
+const APP_CHANNEL_ID = '1566391536218804244';
+const APP_OWNER_ROLE_ID = '1502575396066033674';
+
+// XRX Özel Rol Başvuru Sistemi
+client.on(Events.InteractionCreate, async interaction => {
+  try {
+    // Başvuru paneli komutu
+    if (
+      interaction.isChatInputCommand() &&
+      interaction.commandName === 'başvurupanel'
+    ) {
+      const member = await interaction.guild.members.fetch(interaction.user.id);
+
+      if (!member.roles.cache.has(APP_OWNER_ROLE_ID)) {
+        return interaction.reply({
+          content: '❌ Bu komutu yalnızca Owner kullanabilir.',
+          ephemeral: true
+        });
+      }
+
+      const embed = new EmbedBuilder()
+        .setColor(0x8B5CF6)
+        .setTitle('XRX | Özel Rol Başvuruları')
+        .setDescription(
+          'Özel rol sahibi olmak istiyorsan aşağıdaki butona basarak başvurunu gönderebilirsin.\n\n' +
+          '🌟 **Başvurulabilecek roller:** Legend – Senior Manager\n' +
+          
+          '📌 Başvurular yönetim ekibi tarafından incelenecektir.'
+        )
+        .setFooter({ text: 'XRX SYSTEM • Başvuru Sistemi' });
+
+      const row = new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+          .setCustomId('xrx_app_start')
+          .setLabel('Başvur')
+          .setEmoji('🌟')
+          .setStyle(ButtonStyle.Primary)
+      );
+
+      await interaction.channel.send({
+        embeds: [embed],
+        components: [row]
+      });
+
+      return interaction.reply({
+  content: '✅ Başvuru paneli gönderildi!',
+  ephemeral: true
+});
+    }
+
+    // Başvuru formunu aç
+    if (
+      interaction.isButton() &&
+      interaction.customId === 'xrx_app_start'
+    ) {
+      const {
+        ModalBuilder,
+        TextInputBuilder,
+        TextInputStyle
+      } = require('discord.js');
+
+      const modal = new ModalBuilder()
+        .setCustomId('xrx_app_modal')
+        .setTitle('XRX Özel Rol Başvurusu');
+
+      const questions = [
+        ['app_role', 'Hangi özel rolü istiyorsun?', true],
+        ['app_reason', 'Bu rolü neden istiyorsun?', true],
+        ['app_deserve', 'Bu rolü neden hak ettiğini düşünüyorsun?', true],
+        ['app_activity', 'Ne sıklıkla yazıyorsun?', true],
+        ['app_extra', 'Eklemek istediğin bir şey var mı?', false]
+      ];
+
+      modal.addComponents(
+        ...questions.map(([id, label, required]) =>
+          new ActionRowBuilder().addComponents(
+            new TextInputBuilder()
+              .setCustomId(id)
+              .setLabel(label)
+              .setStyle(TextInputStyle.Paragraph)
+              .setRequired(required)
+              .setMaxLength(500)
+          )
+        )
+      );
+
+      return interaction.showModal(modal);
+    }
+
+    // Başvuruyu gönder
+    if (
+      interaction.isModalSubmit() &&
+      interaction.customId === 'xrx_app_modal'
+    ) {
+      const channel = await interaction.guild.channels.fetch(APP_CHANNEL_ID);
+
+      if (!channel || !channel.isTextBased()) {
+        return interaction.reply({
+          content: '❌ Başvuru kanalı bulunamadı.',
+          ephemeral: true
+        });
+      }
+
+      const cevaplar = [
+        ['İstenen Rol', 'app_role'],
+        ['Başvuru Nedeni', 'app_reason'],
+        ['Neden Hak Ediyorsun?', 'app_deserve'],
+        ['Aktiflik', 'app_activity'],
+        ['Ek Bilgi', 'app_extra']
+      ];
+
+      const embed = new EmbedBuilder()
+        .setColor(0x8B5CF6)
+        .setTitle('🌟 XRX | Yeni Özel Rol Başvurusu')
+        .setDescription(`**Başvuran:** ${interaction.user} (\`${interaction.user.id}\`)`)
+        .addFields(
+          ...cevaplar.map(([label, id]) => ({
+            name: label,
+            value: interaction.fields.getTextInputValue(id) || 'Belirtilmedi',
+            inline: false
+          })),
+          { name: 'Durum', value: '🟡 İnceleme bekliyor' }
+        )
+        .setThumbnail(interaction.user.displayAvatarURL())
+        .setFooter({ text: 'XRX SYSTEM • Başvuru Sistemi' })
+        .setTimestamp();
+
+      const row = new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+          .setCustomId(`xrx_app_approve_${interaction.user.id}`)
+          .setLabel('Onayla')
+          .setEmoji('✅')
+          .setStyle(ButtonStyle.Success),
+        new ButtonBuilder()
+          .setCustomId(`xrx_app_reject_${interaction.user.id}`)
+          .setLabel('Reddet')
+          .setEmoji('❌')
+          .setStyle(ButtonStyle.Danger),
+        new ButtonBuilder()
+          .setCustomId(`xrx_app_review_${interaction.user.id}`)
+          .setLabel('İnceleniyor')
+          .setEmoji('🔎')
+          .setStyle(ButtonStyle.Secondary)
+      );
+
+      await channel.send({
+        embeds: [embed],
+        components: [row]
+      });
+
+      return interaction.reply({
+        content: '✅ Başvurun başarıyla gönderildi!',
+        ephemeral: true
+      });
+    }
+
+    // Owner başvuru işlemleri
+    if (
+      interaction.isButton() &&
+      interaction.customId.startsWith('xrx_app_') &&
+      interaction.customId !== 'xrx_app_start'
+    ) {
+      const member = await interaction.guild.members.fetch(interaction.user.id);
+
+      if (!member.roles.cache.has(APP_OWNER_ROLE_ID)) {
+        return interaction.reply({
+          content: '❌ Bu işlemi yalnızca Owner yetkilileri yapabilir.',
+          ephemeral: true
+        });
+      }
+
+      const parts = interaction.customId.split('_');
+      const action = parts[2];
+      const applicantId = parts[3];
+
+      const applicant = await client.users.fetch(applicantId).catch(() => null);
+
+      if (!applicant) {
+        return interaction.reply({
+          content: '❌ Başvuru sahibi bulunamadı.',
+          ephemeral: true
+        });
+      }
+
+      const embed = EmbedBuilder.from(interaction.message.embeds[0]);
+      const fields = embed.data.fields || [];
+
+      let status;
+      let dm;
+
+      if (action === 'approve') {
+        status = '✅ Başvuru onaylandı';
+        dm = '🎉 Başvurun kabul edildi! Rolünü teslim almak için bir Owner ile iletişime geç.';
+      } else if (action === 'reject') {
+        status = '❌ Başvurun reddedildi.';
+        dm = '❌ XRX özel rol başvurun maalesef reddedildi.';
+      } else if (action === 'review') {
+        status = '🔎 Başvurun inceleniyor';
+        dm = '🔎 XRX özel rol başvurun inceleniyor. Sonuçlandığında sana tekrar mesaj gönderilecek.';
+      } else {
+        return;
+      }
+
+      embed.setFields(
+        ...fields.filter(field => field.name !== 'Durum'),
+        { name: 'Durum', value: status },
+        { name: 'İşlemi Yapan', value: `${interaction.user}` }
+      );
+
+      const disabledRow = new ActionRowBuilder().addComponents(
+        ...interaction.message.components[0].components.map(button => {
+          const isReviewButton = button.customId.startsWith('xrx_app_review_');
+          const disableAll = action === 'approve' || action === 'reject';
+
+          return ButtonBuilder.from(button).setDisabled(
+            disableAll || (action === 'review' && isReviewButton)
+          );
+        })
+      );
+
+      await interaction.update({
+        embeds: [embed],
+        components: [disabledRow]
+      });
+
+      await applicant.send(dm).catch(() => null);
+    }
+  } catch (error) {
+    console.error('XRX Başvuru Sistemi Hatası:', error);
+
+    if (!interaction.replied && !interaction.deferred) {
+      await interaction.reply({
+        content: '❌ Bir hata oluştu. Bot konsolunu kontrol edin.',
+        ephemeral: true
+      }).catch(() => {});
+    }
+  }
+});
+client.once('ready', () => {
+    console.log('XRX DND aktif!');
+    client.user.setPresence({
+        status: 'dnd'
+    });
+});
+// ================================
+// XRX BLACKJACK SYSTEM
+// ================================
+
+const blackjackGames = new Map();
+
+const blackjackCards = [
+    { name: 'A', value: 11, emoji: '🂡' },
+    { name: '2', value: 2, emoji: '🂢' },
+    { name: '3', value: 3, emoji: '🂣' },
+    { name: '4', value: 4, emoji: '🂤' },
+    { name: '5', value: 5, emoji: '🂥' },
+    { name: '6', value: 6, emoji: '🂦' },
+    { name: '7', value: 7, emoji: '🂧' },
+    { name: '8', value: 8, emoji: '🂨' },
+    { name: '9', value: 9, emoji: '🂩' },
+    { name: '10', value: 10, emoji: '🂪' },
+    { name: 'J', value: 10, emoji: '🂫' },
+    { name: 'Q', value: 10, emoji: '🂭' },
+    { name: 'K', value: 10, emoji: '🂮' }
+];
+
+function bjDraw() {
+    return blackjackCards[
+        Math.floor(Math.random() * blackjackCards.length)
+    ];
+}
+
+function bjTotal(cards) {
+    let total = cards.reduce((sum, card) => sum + card.value, 0);
+    let aces = cards.filter(card => card.name === 'A').length;
+
+    while (total > 21 && aces > 0) {
+        total -= 10;
+        aces--;
+    }
+
+    return total;
+}
+
+function bjCards(cards) {
+    return cards.map(card => `\`${card.name}\``).join('  ');
+}
+
+function bjButtons(disabled = false) {
+    return new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+            .setCustomId('xrx_bj_hit')
+            .setLabel('Kart Çek')
+            .setEmoji('🃏')
+            .setStyle(ButtonStyle.Success)
+            .setDisabled(disabled),
+
+        new ButtonBuilder()
+            .setCustomId('xrx_bj_stand')
+            .setLabel('Dur')
+            .setEmoji('🛑')
+            .setStyle(ButtonStyle.Danger)
+            .setDisabled(disabled)
+    );
+}
+
+function bjEmbed(game, finished = false, result = '') {
+    const embed = new EmbedBuilder()
+        .setColor(0x8B5CF6)
+        .setTitle('🃏 XRX BLACKJACK')
+        .setDescription(
+            `👤 **Oyuncu:** <@${game.userId}>\n` +
+            `💰 **Bahis:** ${game.bet.toLocaleString('tr-TR')} XRX Coin\n\n` +
+            `**SENİN KARTLARIN**\n` +
+            `${bjCards(game.playerCards)}\n` +
+            `🎯 **Toplam:** ${bjTotal(game.playerCards)}\n\n` +
+            `**XRX DEALER**\n` +
+            `${finished ? bjCards(game.dealerCards) : `\`${game.dealerCards[0].name}\`  ❓`}\n` +
+            (finished
+                ? `🎯 **Toplam:** ${bjTotal(game.dealerCards)}\n\n`
+                : '\n') +
+            (result || '🟢 Kart çekebilir veya durabilirsin.')
+        )
+        .setFooter({ text: 'XRX SYSTEM • BLACKJACK' });
+
+    return embed;
+}
+
+async function bjFinish(interaction, game, result) {
+    while (bjTotal(game.dealerCards) < 17) {
+        game.dealerCards.push(bjDraw());
+    }
+
+    const playerTotal = bjTotal(game.playerCards);
+    const dealerTotal = bjTotal(game.dealerCards);
+
+    let kazanc = 0;
+
+    if (playerTotal > 21) {
+        result = '❌ **KAYBETTİN!** 21 sınırını aştın.';
+    } else if (dealerTotal > 21 || playerTotal > dealerTotal) {
+        kazanc = game.bet * 2;
+        result = '🏆 **KAZANDIN!** Tebrikler!';
+    } else if (playerTotal === dealerTotal) {
+        kazanc = game.bet;
+        result = '🤝 **BERABERE!** Bahsin iade edildi.';
+    } else {
+        result = '❌ **KAYBETTİN!** Dealer kazandı.';
+    }
+
+    const data = getUserData(game.userId);
+
+    data.balance += kazanc;
+    saveEconomy();
+
+    blackjackGames.delete(game.userId);
+
+    const embed = bjEmbed(game, true,
+        `${result}\n\n💰 **Ödenen:** ${kazanc.toLocaleString('tr-TR')} XRX Coin`
+    );
+
+    await interaction.update({
+        embeds: [embed],
+        components: [bjButtons(true)]
+    });
+}
+
+// Blackjack komutları
+client.on(Events.InteractionCreate, async interaction => {
+    if (interaction.isChatInputCommand() &&
+        interaction.commandName === 'blackjack') {
+
+        const userId = interaction.user.id;
+        const bet = interaction.options.getInteger('bahis');
+
+        if (blackjackGames.has(userId)) {
+            return interaction.reply({
+                content: '❌ Zaten devam eden bir Blackjack oyunun var.',
+                ephemeral: true
+            });
+        }
+
+        const data = getUserData(userId);
+
+        if (data.balance < bet) {
+            return interaction.reply({
+                content: '❌ Yeterli XRX Coin bakiyen yok.',
+                ephemeral: true
+            });
+        }
+
+        data.balance -= bet;
+        saveEconomy();
+
+        const game = {
+            userId,
+            bet,
+            playerCards: [bjDraw(), bjDraw()],
+            dealerCards: [bjDraw(), bjDraw()]
+        };
+
+        blackjackGames.set(userId, game);
+
+        
+
+        await interaction.reply({
+            embeds: [bjEmbed(game)],
+            components: [bjButtons()]
+        });
+
+        return;
+    }
+
+    if (!interaction.isButton()) return;
+
+    if (!['xrx_bj_hit', 'xrx_bj_stand'].includes(interaction.customId)) return;
+
+    const game = [...blackjackGames.values()].find(
+        g => g.userId === interaction.user.id
+    );
+
+    if (!game) {
+        return interaction.reply({
+            content: '❌ Devam eden bir oyunun yok.',
+            ephemeral: true
+        });
+    }
+
+    if (interaction.message.interactionMetadata?.user?.id &&
+        interaction.message.interactionMetadata.user.id !== interaction.user.id) {
+        return interaction.reply({
+            content: '❌ Bu oyun başka bir oyuncuya ait.',
+            ephemeral: true
+        });
+    }
+
+    if (interaction.customId === 'xrx_bj_hit') {
+        game.playerCards.push(bjDraw());
+
+        if (bjTotal(game.playerCards) >= 21) {
+            return bjFinish(
+                interaction,
+                game,
+                bjTotal(game.playerCards) === 21
+                    ? '🎯 **21!**'
+                    : '❌ **21 sınırını aştın!**'
+            );
+        }
+
+        return interaction.update({
+            embeds: [bjEmbed(game)],
+            components: [bjButtons()]
+        });
+    }
+
+    if (interaction.customId === 'xrx_bj_stand') {
+        return bjFinish(interaction, game, '🛑 Oyuncu durdu.');
+    }
+});
+client.login(process.env.DISCORD_TOKEN);
+
+client.once('clientReady', () => {
+    client.user.setStatus('dnd');
+
+    client.user.setPresence({
+        status: 'dnd',
+        activities: client.user.presence?.activities || []
+    });
+
+    baslatMacTakibi(client);
+});

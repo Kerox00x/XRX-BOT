@@ -201,6 +201,9 @@ const SPAM_RESET_MS = 10 * 60 * 1000; // 10 dakika
 new SlashCommandBuilder()
   .setName('cevir')
   .setDescription('XRX slot makinesini çevirir'),
+  new SlashCommandBuilder()
+    .setName('tas-kagit-makas')
+    .setDescription('XRX Taş Kağıt Makas oyununu başlatır'),
     new SlashCommandBuilder()
         .setName('guvenlik')
         .setDescription('Bir Discord hesabının güvenlik risklerini kontrol eder')
@@ -1674,6 +1677,7 @@ client.on(Events.InteractionCreate, async interaction => {
         interaction.isChatInputCommand() &&
         interaction.commandName === 'blackjack'
     ) {
+          
         const userId = interaction.user.id;
         const bet = interaction.options.getInteger('bahis');
 
@@ -1781,6 +1785,151 @@ if (interaction.customId === 'xrx_bj_stand') {
     return bjFinish(interaction, game, '🛑 Oyuncu durdu.');
 }
 });
+
+ // XRX TAŞ KAĞIT MAKAS
+const tkmStats = new Map();
+
+client.on(Events.InteractionCreate, async interaction => {
+    if (interaction.isChatInputCommand()) {
+        if (interaction.commandName !== 'tas-kagit-makas') return;
+
+        const userId = interaction.user.id;
+        const stats = tkmStats.get(userId) || {
+            win: 0, lose: 0, draw: 0
+        };
+        tkmStats.set(userId, stats);
+
+        const row = new ActionRowBuilder().addComponents(
+            new ButtonBuilder()
+                .setCustomId('xrx_tas')
+                .setLabel('🪨 Taş')
+                .setStyle(ButtonStyle.Primary),
+            new ButtonBuilder()
+                .setCustomId('xrx_kagit')
+                .setLabel('📄 Kağıt')
+                .setStyle(ButtonStyle.Primary),
+            new ButtonBuilder()
+                .setCustomId('xrx_makas')
+                .setLabel('✂️ Makas')
+                .setStyle(ButtonStyle.Primary)
+        );
+
+        await interaction.reply({
+            embeds: [{
+                color: 0x8B5CF6,
+                title: '🎮 XRX ARENA',
+                description:
+                    '## ⚔️ TAŞ KAĞIT MAKAS\n' +
+                    'Rakibini yenmek için seçimini yap!\n\n' +
+                    '🪨 **Taş**  •  📄 **Kağıt**  •  ✂️ **Makas**\n\n' +
+                    '⏳ Seçim süresi: **8 saniye**',
+                footer: { text: 'XRX GAMING SYSTEM • GAME #001' }
+            }],
+            components: [row]
+        });
+
+        const collector = interaction.channel.createMessageComponentCollector({
+            filter: i =>
+                i.user.id === userId &&
+                i.message.interaction?.id === interaction.id,
+            time: 8000,
+            max: 1
+        });
+
+        collector.on('collect', async i => {
+            const secimler = ['tas', 'kagit', 'makas'];
+            const isimler = ['🪨 Taş', '📄 Kağıt', '✂️ Makas'];
+
+            const oyuncu = secimler.indexOf(i.customId.replace('xrx_', ''));
+            const bot = Math.floor(Math.random() * 3);
+
+            let sonuc;
+            let renk;
+
+            if (oyuncu === bot) {
+                sonuc = '🤝 BERABERE!';
+                renk = 0xA78BFA;
+                stats.draw++;
+            } else if ((oyuncu - bot + 3) % 3 === 1) {
+                sonuc = '🏆 KAZANDIN!';
+                renk = 0x22C55E;
+                stats.win++;
+            } else {
+                sonuc = '❌ KAYBETTİN!';
+                renk = 0xEF4444;
+                stats.lose++;
+            }
+
+            tkmStats.set(userId, stats);
+
+            const tekrar = new ActionRowBuilder().addComponents(
+                new ButtonBuilder()
+                    .setCustomId('xrx_tkm_again')
+                    .setLabel('🔄 Tekrar Oyna')
+                    .setStyle(ButtonStyle.Success)
+            );
+
+            await i.update({
+                embeds: [{
+                    color: renk,
+                    title: '⚔️ XRX DÜELLO SONUCU',
+                    fields: [
+                        {
+                            name: '👤 SEN',
+                            value: isimler[oyuncu],
+                            inline: true
+                        },
+                        {
+                            name: '🤖 XRX BOT',
+                            value: isimler[bot],
+                            inline: true
+                        },
+                        {
+                            name: '🏁 SONUÇ',
+                            value: `## ${sonuc}`,
+                            inline: false
+                        },
+                        {
+                            name: '📊 İSTATİSTİKLERİN',
+                            value:
+                                `🏆 Galibiyet: **${stats.win}**\n` +
+                                `❌ Mağlubiyet: **${stats.lose}**\n` +
+                                `🤝 Beraberlik: **${stats.draw}**`,
+                            inline: false
+                        }
+                    ],
+                    footer: { text: 'XRX GAMING SYSTEM • PLAY AGAIN' }
+                }],
+                components: [tekrar]
+            });
+        });
+
+        collector.on('end', async collected => {
+            if (collected.size === 0) {
+                await interaction.editReply({
+                    embeds: [{
+                        color: 0xEF4444,
+                        title: '⏰ SÜRE DOLDU',
+                        description: 'Seçim yapmadın. Yeniden oynamak için komutu kullan!',
+                        footer: { text: 'XRX GAMING SYSTEM' }
+                    }],
+                    components: []
+                });
+            }
+        });
+        return;
+    }
+
+    if (!interaction.isButton()) return;
+    if (interaction.customId !== 'xrx_tkm_again') return;
+
+    await interaction.reply({
+        content: 'Yeni oyun başlatmak için `/tas-kagit-makas` yaz.',
+        ephemeral: true
+    });
+});
+
+
 
 client.login(process.env.DISCORD_TOKEN);
 

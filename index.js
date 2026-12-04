@@ -4,7 +4,13 @@ const { baslatMacTakibi } = require('./maclar');
 
 const fs = require('node:fs');
 const path = require('node:path');
-const sharp = require('sharp');
+let sharp = null;
+
+try {
+    sharp = require('sharp');
+} catch (error) {
+    console.log('Sharp bulunamadı. Alternatif kart görünümü kullanılacak.');
+}
 
 const {
   Client,

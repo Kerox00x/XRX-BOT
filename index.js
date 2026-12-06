@@ -1559,7 +1559,7 @@ async function bjBuildMessage(game, finished = false, result = '') {
         ? game.dealerCards
         : [game.dealerCards[0], null];
 
-    const kazancMiktar = Math.floor(game.bet * 1.5);
+    const kazanc = Math.floor(bahis * 2); // veya bahis * 2
     const userData = getUserData(game.userId);
 
     const embed = new EmbedBuilder()
@@ -1625,7 +1625,8 @@ async function bjResolveGame(interaction, game, alreadyDeferred = false) {
     const playerTotal = bjTotal(game.playerCards);
     const dealerTotal = bjTotal(game.dealerCards);
     const userData = getUserData(game.userId);
-    const kazancMiktar = Math.floor(game.bet * 1.5);
+    const kazanc = Math.floor(bahis * 2); // veya bahis * 2
+    
 
     let result = '';
 

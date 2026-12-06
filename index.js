@@ -1625,17 +1625,16 @@ async function bjResolveGame(interaction, game, alreadyDeferred = false) {
     const playerTotal = bjTotal(game.playerCards);
     const dealerTotal = bjTotal(game.dealerCards);
     const userData = getUserData(game.userId);
-    const kazanc = Math.floor(bahis * 2); // veya bahis * 2
-    
+    const kazanc = Math.floor(game.bet * 2);
 
     let result = '';
 
     if (playerTotal > 21) {
         result = `❌ **KAYBETTİN!** 21 sınırını aştın. (**-${game.bet.toLocaleString('tr-TR')} Coin**)`;
     } else if (dealerTotal > 21 || playerTotal > dealerTotal) {
-        userData.balance += kazancMiktar;
+        userData.balance += kazanc;
         saveEconomy();
-        result = `🏆 **KAZANDIN!** **+${kazancMiktar.toLocaleString('tr-TR')} Coin** eklendi!`;
+        result = `🏆 **KAZANDIN!** **+${kazanc.toLocaleString('tr-TR')} Coin** eklendi!`;
     } else if (playerTotal === dealerTotal) {
         userData.balance += game.bet;
         saveEconomy();

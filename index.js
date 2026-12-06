@@ -1559,7 +1559,7 @@ async function bjBuildMessage(game, finished = false, result = '') {
         ? game.dealerCards
         : [game.dealerCards[0], null];
 
-    const kazanc = Math.floor(bahis * 2); // veya bahis * 2
+    const kazanc = Math.floor(game.bet * 2);
     const userData = getUserData(game.userId);
 
     const embed = new EmbedBuilder()
@@ -1568,7 +1568,7 @@ async function bjBuildMessage(game, finished = false, result = '') {
         .setDescription(
             `👤 **Oyuncu:** <@${game.userId}>\n` +
             `🎟️ **Bahis:** ${game.bet.toLocaleString('tr-TR')} Coin\n` +
-            `🏆 **1.5x Kazanç:** ${kazancMiktar.toLocaleString('tr-TR')} Coin\n` +
+            `🏆 **2x Kazanç:** ${kazanc.toLocaleString('tr-TR')} Coin\n` +
             `💰 **Güncel Bakiye:** ${userData.balance.toLocaleString('tr-TR')} Coin\n\n` +
             `**SENİN KARTLARIN:** ${bjTotal(game.playerCards)}\n` +
             `**XRX DEALER:** ${finished ? bjTotal(game.dealerCards) : 'Gizli'}\n\n` +

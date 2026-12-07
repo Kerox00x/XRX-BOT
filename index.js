@@ -284,6 +284,20 @@ new SlashCommandBuilder()
         .setName('top10')
         .setDescription('En zengin 10 XRX üyesini gösterir'),
 
+        new SlashCommandBuilder()
+    .setName('warn')
+    .setDescription('Bir üyeye uyarı verir')
+    .addUserOption(option =>
+        option.setName('uye')
+            .setDescription('Uyarı verilecek üye')
+            .setRequired(true)
+    )
+    .addStringOption(option =>
+        option.setName('sebep')
+            .setDescription('Uyarı sebebi')
+            .setRequired(true)
+    ),
+
 
              new SlashCommandBuilder()
         .setName('musicpanel')
@@ -498,6 +512,54 @@ client.on(Events.InteractionCreate, async interaction => {
   }
 });
 
+client.on(Events.InteractionCreate, async interaction => {
+    if (!interaction.isChatInputCommand()) return;
+    if (interaction.commandName !== 'warn') return;
+
+    if (!WARN_YETKILILERI.includes(interaction.user.id)) {
+        return interaction.reply({
+            content: '❌ Bu komutu kullanma yetkin yok.',
+            ephemeral: true
+        });
+    }
+
+    const uye = interaction.options.getUser('uye');
+    const sebep = interaction.options.getString('sebep');
+
+    if (uye.bot) {
+        return interaction.reply({
+            content: '❌ Botlara WARN veremezsin.',
+            ephemeral: true
+        });
+    }
+
+    if (!warnlar[uye.id]) warnlar[uye.id] = [];
+
+    warnlar[uye.id].push({
+        sebep,
+        yetkili: interaction.user.id,
+        tarih: Date.now()
+    });
+
+    saveWarnlar();
+
+    const kanal = await interaction.guild.channels.fetch(WARN_KANAL_ID);
+
+    if (kanal) {
+        await kanal.send(
+            `⚠️ **XRX WARN KAYDI**\n` +
+            `👤 Üye: ${uye}\n` +
+            `🛡️ Yetkili: ${interaction.user}\n` +
+            `📌 Sebep: ${sebep}\n` +
+            `🔢 Toplam WARN: **${warnlar[uye.id].length}**`
+        );
+    }
+
+    await interaction.reply({
+        content: `✅ ${uye} kullanıcısına WARN verildi. Toplam WARN: **${warnlar[uye.id].length}**`,
+        ephemeral: true
+    });
+});
 
 // /mesajlar komutu
 // /bakiye komutu
@@ -1221,6 +1283,26 @@ return;
 
 const APP_CHANNEL_ID = '1566391536218804244';
 const APP_OWNER_ROLE_ID = '1502575396066033674';
+// XRX WARN SİSTEMİ
+const WARN_YETKILILERI = [
+    '1502581042140155985',
+    '1502575696256696512',
+    '1502576029795876965',
+    '1502725826477690980'
+];
+
+const WARN_KANAL_ID = '1579523576036597852';
+const WARN_DOSYA = path.join(__dirname, 'warnlar.json');
+
+let warnlar = {};
+
+if (fs.existsSync(WARN_DOSYA)) {
+    warnlar = JSON.parse(fs.readFileSync(WARN_DOSYA, 'utf8'));
+}
+
+function saveWarnlar() {
+    fs.writeFileSync(WARN_DOSYA, JSON.stringify(warnlar, null, 2));
+}
 
 // XRX Özel Rol Başvuru Sistemi
 client.on(Events.InteractionCreate, async interaction => {

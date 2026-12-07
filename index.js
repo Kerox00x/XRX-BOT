@@ -526,7 +526,9 @@ client.on(Events.InteractionCreate, async interaction => {
     if (!interaction.isChatInputCommand()) return;
     if (interaction.commandName !== 'warn') return;
 
-    if (!interaction.member.roles.cache.some(role => WARN_YETKILILERI.includes(role.id))) {
+    if (!interaction.member.roles.cache.some(role =>
+        WARN_YETKILILERI.includes(role.id)
+    )) {
         return interaction.reply({
             content: '❌ Bu komutu kullanma yetkin yok.',
             ephemeral: true
@@ -544,21 +546,36 @@ client.on(Events.InteractionCreate, async interaction => {
         });
     }
 
-    if (!warnlar[uye.id]) warnlar[uye.id] = [];
+    await interaction.deferReply({ ephemeral: true });
 
-    warnlar[uye.id].push({
-        seviye,
-        sebep,
-        yetkili: interaction.user.id,
-        tarih: Date.now()
-    });
+    try {
+        const member = await interaction.guild.members.fetch(uye.id);
 
-    saveWarnlar();
+        const secilenRol = seviye === 'WARN 1'
+            ? WARN_1_ROL_ID
+            : WARN_2_ROL_ID;
 
-    const toplamWarn = warnlar[uye.id].length;
-    const kanal = await interaction.guild.channels.fetch(WARN_KANAL_ID);
+        await member.roles.remove([WARN_1_ROL_ID, WARN_2_ROL_ID]);
+        await member.roles.add(secilenRol);
 
-    if (kanal) {
+        if (!warnlar[uye.id]) warnlar[uye.id] = [];
+
+        warnlar[uye.id].push({
+            seviye,
+            sebep,
+            yetkili: interaction.user.id,
+            tarih: Date.now()
+        });
+
+        saveWarnlar();
+
+        const toplamWarn = warnlar[uye.id].length;
+        const kanal = await interaction.guild.channels.fetch(WARN_KANAL_ID);
+
+        if (!kanal || !kanal.isTextBased()) {
+            throw new Error('WARN kanalı bulunamadı veya yazı kanalı değil.');
+        }
+
         await kanal.send(
             `⚠️ **XRX WARN SİSTEMİ**\n\n` +
             `👤 **WARN Alan Üye:** ${uye}\n` +
@@ -567,12 +584,18 @@ client.on(Events.InteractionCreate, async interaction => {
             `📌 **Sebep:** ${sebep}\n` +
             `🔢 **Toplam WARN:** ${toplamWarn}`
         );
-    }
 
-    await interaction.reply({
-        content: `✅ ${uye} kullanıcısına **${seviye}** verildi.`,
-        ephemeral: true
-    });
+        await interaction.editReply(
+            `✅ ${uye} kullanıcısına **${seviye}** verildi.`
+        );
+
+    } catch (error) {
+        console.error('WARN HATASI:', error);
+
+        await interaction.editReply(
+            '❌ WARN işlemi başarısız. Botun rol ve kanal izinlerini kontrol et.'
+        );
+    }
 });
 
 // /mesajlar komutu
@@ -1305,7 +1328,10 @@ const WARN_YETKILILERI = [
     '1502725826477690980'
 ];
 
-const WARN_KANAL_ID = '1579523576036597852';
+const WARN_1_ROL_ID = '1579523576036597852';
+const WARN_2_ROL_ID = '1579523813287399504';
+const WARN_KANAL_ID = '1579522810319995020';
+
 const WARN_DOSYA = path.join(__dirname, 'warnlar.json');
 
 let warnlar = {};
@@ -1317,6 +1343,7 @@ if (fs.existsSync(WARN_DOSYA)) {
 function saveWarnlar() {
     fs.writeFileSync(WARN_DOSYA, JSON.stringify(warnlar, null, 2));
 }
+
 
 // XRX Özel Rol Başvuru Sistemi
 client.on(Events.InteractionCreate, async interaction => {

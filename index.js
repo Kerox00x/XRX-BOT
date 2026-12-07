@@ -289,12 +289,22 @@ new SlashCommandBuilder()
     .setDescription('Bir üyeye uyarı verir')
     .addUserOption(option =>
         option.setName('uye')
-            .setDescription('Uyarı verilecek üye')
+            .setDescription('WARN alacak üye')
             .setRequired(true)
     )
     .addStringOption(option =>
+        option.setName('seviye')
+            .setDescription('WARN seviyesini seç')
+            .setRequired(true)
+            .addChoices(
+                { name: 'WARN 1', value: 'WARN 1' },
+                { name: 'WARN 2', value: 'WARN 2' },
+                { name: 'WARN 3', value: 'WARN 3' }
+            )
+    )
+    .addStringOption(option =>
         option.setName('sebep')
-            .setDescription('Uyarı sebebi')
+            .setDescription('WARN sebebi')
             .setRequired(true)
     ),
 
@@ -516,7 +526,7 @@ client.on(Events.InteractionCreate, async interaction => {
     if (!interaction.isChatInputCommand()) return;
     if (interaction.commandName !== 'warn') return;
 
-    if (!WARN_YETKILILERI.includes(interaction.user.id)) {
+    if (!interaction.member.roles.cache.some(role => WARN_YETKILILERI.includes(role.id))) {
         return interaction.reply({
             content: '❌ Bu komutu kullanma yetkin yok.',
             ephemeral: true
@@ -524,6 +534,7 @@ client.on(Events.InteractionCreate, async interaction => {
     }
 
     const uye = interaction.options.getUser('uye');
+    const seviye = interaction.options.getString('seviye');
     const sebep = interaction.options.getString('sebep');
 
     if (uye.bot) {
@@ -536,6 +547,7 @@ client.on(Events.InteractionCreate, async interaction => {
     if (!warnlar[uye.id]) warnlar[uye.id] = [];
 
     warnlar[uye.id].push({
+        seviye,
         sebep,
         yetkili: interaction.user.id,
         tarih: Date.now()
@@ -543,20 +555,22 @@ client.on(Events.InteractionCreate, async interaction => {
 
     saveWarnlar();
 
+    const toplamWarn = warnlar[uye.id].length;
     const kanal = await interaction.guild.channels.fetch(WARN_KANAL_ID);
 
     if (kanal) {
         await kanal.send(
-            `⚠️ **XRX WARN KAYDI**\n` +
-            `👤 Üye: ${uye}\n` +
-            `🛡️ Yetkili: ${interaction.user}\n` +
-            `📌 Sebep: ${sebep}\n` +
-            `🔢 Toplam WARN: **${warnlar[uye.id].length}**`
+            `⚠️ **XRX WARN SİSTEMİ**\n\n` +
+            `👤 **WARN Alan Üye:** ${uye}\n` +
+            `🛡️ **WARN Veren Yetkili:** ${interaction.user}\n` +
+            `🔰 **WARN Seviyesi:** ${seviye}\n` +
+            `📌 **Sebep:** ${sebep}\n` +
+            `🔢 **Toplam WARN:** ${toplamWarn}`
         );
     }
 
     await interaction.reply({
-        content: `✅ ${uye} kullanıcısına WARN verildi. Toplam WARN: **${warnlar[uye.id].length}**`,
+        content: `✅ ${uye} kullanıcısına **${seviye}** verildi.`,
         ephemeral: true
     });
 });

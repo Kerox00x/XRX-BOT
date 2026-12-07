@@ -299,7 +299,6 @@ new SlashCommandBuilder()
             .addChoices(
                 { name: 'WARN 1', value: 'WARN 1' },
                 { name: 'WARN 2', value: 'WARN 2' },
-                { name: 'WARN 3', value: 'WARN 3' }
             )
     )
     .addStringOption(option =>
@@ -308,7 +307,14 @@ new SlashCommandBuilder()
             .setRequired(true)
     ),
 
-
+new SlashCommandBuilder()
+    .setName('warnsil')
+    .setDescription('Üyenin WARN kayıtlarını siler')
+    .addUserOption(option =>
+        option.setName('uye')
+            .setDescription('WARN kaydı silinecek üye')
+            .setRequired(true)
+    ),
              new SlashCommandBuilder()
         .setName('musicpanel')
         .setDescription('XRX müzik panelini oluşturur')
@@ -595,6 +601,46 @@ client.on(Events.InteractionCreate, async interaction => {
         await interaction.editReply(
             '❌ WARN işlemi başarısız. Botun rol ve kanal izinlerini kontrol et.'
         );
+    }
+});
+client.on(Events.InteractionCreate, async interaction => {
+    if (!interaction.isChatInputCommand()) return;
+    if (interaction.commandName !== 'warnsil') return;
+
+    if (!interaction.member.roles.cache.has('1502581042140155985')) {
+        return interaction.reply({
+            content: '❌ Bu komutu kullanma yetkin yok.',
+            ephemeral: true
+        });
+    }
+
+    const uye = interaction.options.getUser('uye');
+
+    await interaction.deferReply({ ephemeral: true });
+
+    try {
+        const member = await interaction.guild.members.fetch(uye.id);
+
+        await member.roles.remove([WARN_1_ROL_ID, WARN_2_ROL_ID]);
+
+        delete warnlar[uye.id];
+        saveWarnlar();
+
+        const kanal = await interaction.guild.channels.fetch(WARN_KANAL_ID);
+
+        if (kanal) {
+            await kanal.send(
+                `🗑️ **XRX WARN SİLİNDİ**\n` +
+                `👤 **Üye:** ${uye}\n` +
+                `🛡️ **Silen Yetkili:** ${interaction.user}\n` +
+                `📌 **İşlem:** WARN kayıtları ve WARN rolleri silindi.`
+            );
+        }
+
+        await interaction.editReply(`✅ ${uye} kullanıcısının WARN kayıtları silindi.`);
+    } catch (error) {
+        console.error('WARN SİLME HATASI:', error);
+        await interaction.editReply('❌ WARN silinemedi. Botun rol izinlerini kontrol et.');
     }
 });
 

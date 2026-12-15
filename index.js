@@ -198,9 +198,7 @@ const SPAM_RESET_MS = 10 * 60 * 1000; // 10 dakika
         .setName('mesajlar')
         .setDescription('En çok mesaj atan ilk 10 üyeyi gösterir'),
 
-new SlashCommandBuilder()
-  .setName('cevir')
-  .setDescription('XRX slot makinesini çevirir'),
+
   new SlashCommandBuilder()
     .setName('tas-kagit-makas')
     .setDescription('XRX Taş Kağıt Makas oyununu başlatır'),
@@ -478,55 +476,6 @@ if (['günaydın', 'gunaydin', 'günaydin', 'gunaydın'].includes(yazi)) {
 });
 
 
-client.on(Events.InteractionCreate, async interaction => {
-  if (!interaction.isChatInputCommand()) return;
-  if (interaction.commandName !== 'cevir') return;
-  if (!await rolKontrol(interaction, '1574079359055040674')) return;
-
-  if (interaction.channelId !== '1571459405092880534') {
-    return interaction.reply({
-      content: '❌ Bu komutu sadece slot kanalında kullanabilirsin.',
-      ephemeral: true
-    });
-  }
-
-  const meyveler = ['🍌', '🍎', '🍒', '🍋', '🍇', '🍉', '🥝'];
-
-  const rastgeleMeyve = () =>
-    meyveler[Math.floor(Math.random() * meyveler.length)];
-
-  const sonuc = [
-    rastgeleMeyve(),
-    rastgeleMeyve(),
-    rastgeleMeyve()
-  ];
-
-  const makaralar = ['❔', '❔', '❔'];
-
-  await interaction.reply(
-    '🎰 **XRX SLOT MACHINE**\n\n' +
-    `**[ ${makaralar.join(' | ')} ]**\n\n` +
-    '⏳ Çevriliyor...'
-  );
-
-  for (let adim = 0; adim < 4; adim++) {
-    makaralar[0] = adim < 2 ? rastgeleMeyve() : sonuc[0];
-    makaralar[1] = adim < 3 ? rastgeleMeyve() : sonuc[1];
-    makaralar[2] = adim < 3 ? rastgeleMeyve() : sonuc[2];
-
-    await new Promise(resolve => setTimeout(resolve, 650));
-
-    await interaction.editReply(
-      '🎰 **XRX SLOT MACHINE**\n\n' +
-      `**[ ${makaralar.join(' | ')} ]**\n\n` +
-      (adim === 3
-        ? sonuc[0] === sonuc[1] && sonuc[1] === sonuc[2]
-          ? '💥 **JACKPOT!** 💥'
-          : '🎉 **Sonuç belli oldu!**'
-        : '⏳ Çevriliyor...')
-    );
-  }
-});
 
 client.on(Events.InteractionCreate, async interaction => {
     if (!interaction.isChatInputCommand()) return;

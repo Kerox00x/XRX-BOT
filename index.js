@@ -1672,6 +1672,20 @@ function bjGetCardFile(card) {
     );
 }
 
+const bjImageCache = new Map();
+
+async function bjGetCachedCardImage(fileName) {
+    if (!bjImageCache.has(fileName)) {
+        const filePath = path.join(__dirname, 'cards', fileName);
+        const image = await Jimp.read(filePath);
+        image.resize(100, 145);
+        bjImageCache.set(fileName, image);
+    }
+
+    return bjImageCache.get(fileName).clone();
+}
+
+
 async function bjBuildMessage(game, finished = false, result = '') {
     const dealerShown = finished
         ? game.dealerCards
@@ -1706,9 +1720,8 @@ async function bjBuildMessage(game, finished = false, result = '') {
 
         if (!fs.existsSync(filePath)) continue;
 
-        const image = await Jimp.read(filePath);
-        image.resize(cardWidth, cardHeight);
-        images.push(image);
+        const image = await bjGetCachedCardImage(fileName);
+images.push(image);
     }
 
     const canvasWidth =

@@ -357,6 +357,36 @@ client.on(Events.GuildMemberAdd, member => {
 // Mesajları say ve eski cevapları koru
 client.on(Events.MessageCreate, async message => {
   if (message.author.bot || !message.guild) return;
+  // XRX DISCORD DAVET LİNKİ ENGELİ
+const LINK_YETKILI_ROL_ID = '1502581042140155985';
+const LINK_OWNER_ID = '1020319483891568712';
+
+const uye = message.member;
+
+const yetkiliMi =
+    message.author.id === LINK_OWNER_ID ||
+    uye.roles.cache.has(LINK_YETKILI_ROL_ID);
+
+if (!yetkiliMi) {
+    const davetLinki =
+        /(discord\.gg\/|discord(?:app)?\.com\/invite\/)/i;
+
+    if (davetLinki.test(message.content)) {
+        try {
+            await message.delete();
+
+            await message.channel.send(
+                `⚠️ **SUNUCU REKLAMI YASAK!**\n\n` +
+                `Discord sunucu davet linki paylaşamazsın. ` +
+                `Bu mesaj otomatik olarak silinmiştir.`
+            );
+        } catch (error) {
+            console.error('XRX Link Engeli Hatası:', error);
+        }
+
+        return;
+    }
+}
     // XRX ANTİ-SPAM
   const spamKey = `${message.guild.id}:${message.author.id}`;
   const now = Date.now();

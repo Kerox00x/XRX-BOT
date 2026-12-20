@@ -357,8 +357,9 @@ client.on(Events.GuildMemberAdd, member => {
 // Mesajları say ve eski cevapları koru
 client.on(Events.MessageCreate, async message => {
   if (message.author.bot || !message.guild) return;
-  console.log("MESAJ GELDİ:", message.content);
-  // XRX DISCORD DAVET LİNKİ ENGELİ
+  // SADECE BELİRLİ KANALDA DAVET LİNKİ ENGELİ
+if (message.channel.id === '1502387335411536004') {
+
   if (
     message.author.id !== '1020319483891568712' &&
     !message.member.roles.cache.has('1502581042140155985')
@@ -379,6 +380,7 @@ client.on(Events.MessageCreate, async message => {
       return;
     }
   }
+}
     // XRX ANTİ-SPAM
   const spamKey = `${message.guild.id}:${message.author.id}`;
   const now = Date.now();

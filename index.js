@@ -358,35 +358,26 @@ client.on(Events.GuildMemberAdd, member => {
 client.on(Events.MessageCreate, async message => {
   if (message.author.bot || !message.guild) return;
   // XRX DISCORD DAVET LİNKİ ENGELİ
-const LINK_YETKILI_ROL_ID = '1502581042140155985';
-const LINK_OWNER_ID = '1020319483891568712';
+  if (
+    message.author.id !== '1020319483891568712' &&
+    !message.member.roles.cache.has('1502581042140155985')
+  ) {
+    if (/discord\.gg\/[a-z0-9-]+|discord(?:app)?\.com\/invite\/[a-z0-9-]+/i.test(message.content)) {
+      try {
+        await message.delete();
 
-const uye = message.member;
+        await message.channel.send(
+          '⚠️ **SUNUCU REKLAMI YASAK!**\n\n' +
+          'Discord sunucu davet linki paylaşamazsın. ' +
+          'Bu mesaj otomatik olarak silinmiştir.'
+        );
+      } catch (error) {
+        console.error('XRX Link Engeli Hatası:', error);
+      }
 
-const yetkiliMi =
-    message.author.id === LINK_OWNER_ID ||
-    uye.roles.cache.has(LINK_YETKILI_ROL_ID);
-
-if (!yetkiliMi) {
-    const davetLinki =
-    /(?:https?:\/\/)?(?:www\.)?(?:discord\.gg|discord(?:app)?\.com\/invite)\/[a-z0-9-]+/i;
-
-    if (davetLinki.test(message.content)) {
-        try {
-            await message.delete();
-
-            await message.channel.send(
-                `⚠️ **SUNUCU REKLAMI YASAK!**\n\n` +
-                `Discord sunucu davet linki paylaşamazsın. ` +
-                `Bu mesaj otomatik olarak silinmiştir.`
-            );
-        } catch (error) {
-            console.error('XRX Link Engeli Hatası:', error);
-        }
-
-        return;
+      return;
     }
-}
+  }
     // XRX ANTİ-SPAM
   const spamKey = `${message.guild.id}:${message.author.id}`;
   const now = Date.now();

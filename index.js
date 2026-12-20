@@ -369,7 +369,7 @@ const yetkiliMi =
 
 if (!yetkiliMi) {
     const davetLinki =
-        /(discord\.gg\/|discord(?:app)?\.com\/invite\/)/i;
+    /(?:https?:\/\/)?(?:www\.)?(?:discord\.gg|discord(?:app)?\.com\/invite)\/[a-z0-9-]+/i;
 
     if (davetLinki.test(message.content)) {
         try {

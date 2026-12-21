@@ -70,10 +70,32 @@ function getUserData(userId) {
         };
     }
 
+    if (economy.users[userId].creditDebt === undefined) {
+        economy.users[userId].creditDebt = 0;
+    }
+
     return economy.users[userId];
 }
 
 function saveEconomy() {
+
+    for (const [userId, data] of Object.entries(economy.users)) {
+        if (data.creditDebt > 0 && data.balance > 2000) {
+            data.balance -= 1250;
+            data.creditDebt = 0;
+
+            client.users.fetch(userId).then(user => {
+                user.send(
+                    `🏦 **XRX BANK**\n\n` +
+                    `✅ Kredi borcun başarıyla ödendi!\n\n` +
+                    `💳 Ödenen: **1.250 Coin**\n` +
+                    `💰 Kalan bakiyen: **${data.balance.toLocaleString('tr-TR')} Coin**\n\n` +
+                    `🟢 **BORÇ ÖDENDİ**`
+                );
+            }).catch(() => {});
+        }
+    }
+
     fs.writeFileSync(
         ECONOMY_FILE,
         JSON.stringify(economy, null, 2)
@@ -313,6 +335,10 @@ new SlashCommandBuilder()
             .setDescription('WARN kaydı silinecek üye')
             .setRequired(true)
     ),
+    new SlashCommandBuilder()
+    .setName('kredi')
+    .setDescription('XRX Bankadan 1.250 Coin kredi alır'),
+
              new SlashCommandBuilder()
         .setName('musicpanel')
         .setDescription('XRX müzik panelini oluşturur')
@@ -2051,7 +2077,41 @@ client.on(Events.InteractionCreate, async interaction => {
     });
 });
 
+client.on(Events.InteractionCreate, async interaction => {
+    if (!interaction.isChatInputCommand()) return;
+    if (interaction.commandName !== 'kredi') return;
 
+    const data = getUserData(interaction.user.id);
+
+    if (data.creditDebt > 0) {
+        return interaction.reply({
+            content: '❌ Önce mevcut kredi borcunu ödemelisin.',
+            ephemeral: true
+        });
+    }
+
+    if (data.balance > 100) {
+        return interaction.reply({
+            content: '❌ Kredi almak için bakiyen 100 Coin veya altında olmalı.',
+            ephemeral: true
+        });
+    }
+
+    data.balance += 1250;
+    data.creditDebt = 1250;
+
+    saveEconomy();
+
+    await interaction.reply({
+        content:
+            `🏦 **XRX BANK**\n\n` +
+            `Tebrikler! Kredi başvurun onaylandı.\n\n` +
+            `💳 Verilen kredi: **1.250 Coin**\n` +
+            `💰 Toplam bakiye: **${data.balance.toLocaleString('tr-TR')} Coin**\n` +
+            `📌 Geri ödeme sınırı: **2.000 Coin**\n\n` +
+            `🟢 **KREDİ ONAYLANDI**`
+    });
+});
 
 client.login(process.env.DISCORD_TOKEN);
 

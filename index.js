@@ -365,7 +365,7 @@ client.once(Events.ClientReady, async () => {
       { body: commands.map(command => command.toJSON()) }
     );
 
-    console.log('/mesajlar komutu kaydedildi!');
+    console.log('XRX komutları başarıyla kaydedildi!');
   } catch (error) {
     console.error('Komut kaydedilemedi:', error);
   }

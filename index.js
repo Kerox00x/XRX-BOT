@@ -77,6 +77,7 @@ function getUserData(userId) {
     return economy.users[userId];
 }
 
+
 function saveEconomy() {
 
     for (const [userId, data] of Object.entries(economy.users)) {
@@ -84,15 +85,26 @@ function saveEconomy() {
             data.balance -= 1250;
             data.creditDebt = 0;
 
-            client.users.fetch(userId).then(user => {
-                user.send(
-                    `🏦 **XRX BANK**\n\n` +
-                    `✅ Kredi borcun başarıyla ödendi!\n\n` +
-                    `💳 Ödenen: **1.250 Coin**\n` +
-                    `💰 Kalan bakiyen: **${data.balance.toLocaleString('tr-TR')} Coin**\n\n` +
-                    `🟢 **BORÇ ÖDENDİ**`
-                );
-            }).catch(() => {});
+            const channelId = data.creditChannelId;
+
+            client.channels.fetch(channelId).then(channel => {
+                if (!channel || !channel.isTextBased()) return;
+
+                channel.send({
+                    content:
+                        `🏦 **XRX BANK | KREDİ BİLGİLENDİRMESİ**\n` +
+                        `━━━━━━━━━━━━━━━━━━\n\n` +
+                        `👤 **Müşteri:** <@${userId}>\n` +
+                        `💳 **Ödenen borç:** 1.250 Coin\n` +
+                        `💰 **Kalan bakiye:** ${data.balance.toLocaleString('tr-TR')} Coin\n\n` +
+                        `📋 Kredi borcun tamamen kapatıldı.\n\n` +
+                        `✅ **XRX BANK — BORÇ BAŞARIYLA ÖDENDİ**\n` +
+                        `━━━━━━━━━━━━━━━━━━`,
+                    allowedMentions: { users: [userId] }
+                });
+            }).catch(console.error);
+
+            delete data.creditChannelId;
         }
     }
 
@@ -101,6 +113,7 @@ function saveEconomy() {
         JSON.stringify(economy, null, 2)
     );
 }
+
 
 const MUSIC_VOICE_CHANNEL_ID = '1565642176564695140';
 
@@ -2099,6 +2112,7 @@ client.on(Events.InteractionCreate, async interaction => {
 
     data.balance += 1250;
     data.creditDebt = 1250;
+    data.creditChannelId = interaction.channelId;
 
     saveEconomy();
 

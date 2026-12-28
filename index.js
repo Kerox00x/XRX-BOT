@@ -7,13 +7,14 @@ const path = require('node:path');
 const Jimp = require('jimp');
 
 const {
-  Client,
-  GatewayIntentBits,
-  Events,
-  REST,
-  Routes,
+    Client,
+    GatewayIntentBits,
+    Events,
+    AuditLogEvent,
+    REST,
+    Routes,
     SlashCommandBuilder,
-  EmbedBuilder,
+    EmbedBuilder
 } = require('discord.js');
 const {
   joinVoiceChannel,
@@ -2125,6 +2126,166 @@ client.on(Events.InteractionCreate, async interaction => {
             `📌 Geri ödeme sınırı: **2.000 Coin**\n\n` +
             `🟢 **KREDİ ONAYLANDI**`
     });
+});
+// =====================================
+// XRX SECURITY SYSTEM
+// ANTI-CHANNEL + ANTI-ROLE
+// =====================================
+
+const KAYITSIZ_GUVENLIK_ROL_ID = '1502576589634928691';
+
+const SECURITY_WINDOW = 15000;
+const SECURITY_LIMIT = 3;
+
+const securityTracker = {
+    channel: new Map(),
+    role: new Map()
+};
+
+const processedAuditEntries = new Set();
+
+async function xrxGuvenlikBildir(embed) {
+    try {
+        const owner = await client.users.fetch(OWNER_ID);
+        await owner.send({ embeds: [embed] });
+    } catch (error) {
+        console.error('XRX SECURITY DM hatası:', error);
+    }
+}
+
+async function xrxSilmeKontrol(guild, targetId, tur, auditType) {
+    try {
+        let entry = null;
+
+        for (let i = 0; i < 6; i++) {
+            await new Promise(resolve => setTimeout(resolve, 700));
+
+            const logs = await guild.fetchAuditLogs({
+                type: auditType,
+                limit: 10
+            });
+
+            entry = logs.entries.find(e =>
+                e.target?.id === targetId &&
+                Date.now() - e.createdTimestamp < 10000 &&
+                !processedAuditEntries.has(e.id)
+            );
+
+            if (entry) break;
+        }
+
+        if (!entry || !entry.executor) return;
+
+        processedAuditEntries.add(entry.id);
+
+        const executor = entry.executor;
+        const tracker = securityTracker[tur];
+        const key = `${guild.id}:${executor.id}`;
+
+        let data = tracker.get(key);
+
+        if (!data || Date.now() - data.start > SECURITY_WINDOW) {
+            data = {
+                start: Date.now(),
+                count: 0,
+                triggered: false
+            };
+        }
+
+        data.count++;
+        tracker.set(key, data);
+
+        console.log(`XRX SECURITY: ${executor.tag} | ${tur} | ${data.count}/3`);
+
+        if (data.count < SECURITY_LIMIT || data.triggered) return;
+
+        data.triggered = true;
+
+        let durum = '❌ İşlem uygulanamadı.';
+
+        try {
+            if (executor.id === guild.ownerId) {
+                throw new Error('Sunucu sahibi korunmaktadır.');
+            }
+
+            const member = await guild.members.fetch(executor.id);
+            const kayitsiz = await guild.roles.fetch(KAYITSIZ_GUVENLIK_ROL_ID);
+            const botMember = await guild.members.fetchMe();
+
+            if (!kayitsiz || kayitsiz.managed) {
+                throw new Error('Kayıtsız rolü bulunamadı.');
+            }
+
+            if (
+                kayitsiz.position >= botMember.roles.highest.position ||
+                member.roles.highest.position >= botMember.roles.highest.position
+            ) {
+                throw new Error('Botun rol sıralaması yetersiz.');
+            }
+
+            await member.roles.set(
+                [KAYITSIZ_GUVENLIK_ROL_ID],
+                `XRX Security: 15 saniyede 3 ${tur} silindi.`
+            );
+
+            durum = '✅ Yetkili rolleri kaldırıldı ve Kayıtsız rolü verildi.';
+
+        } catch (error) {
+            durum = `❌ ${error.message}`;
+            console.error('XRX SECURITY CEZA HATASI:', error);
+        }
+
+        const embed = new EmbedBuilder()
+            .setColor(0xEF4444)
+            .setTitle('🚨 XRX SECURITY SYSTEM')
+            .setDescription('**SALDIRI TESPİT EDİLDİ**')
+            .addFields(
+                {
+                    name: '👤 Sorumlu',
+                    value: `${executor} (\`${executor.id}\`)`
+                },
+                {
+                    name: '⚠️ Tespit edilen işlem',
+                    value: `15 saniyede ${data.count} ${tur === 'channel' ? 'kanal' : 'rol'} silme`
+                },
+                {
+                    name: '🛡️ Uygulanan işlem',
+                    value: durum
+                },
+                {
+                    name: '🌐 Sunucu',
+                    value: guild.name
+                }
+            )
+            .setFooter({ text: 'XRX SECURITY • AUTOMATIC PROTECTION' })
+            .setTimestamp();
+
+        await xrxGuvenlikBildir(embed);
+        tracker.delete(key);
+
+    } catch (error) {
+        console.error('XRX SECURITY SYSTEM HATASI:', error);
+    }
+}
+
+client.on(Events.ChannelDelete, channel => {
+    if (!channel.guild) return;
+
+    xrxSilmeKontrol(
+        channel.guild,
+        channel.id,
+        'channel',
+        AuditLogEvent.ChannelDelete
+    );
+});
+
+client.on(Events.GuildRoleDelete, role => {
+    xrxSilmeKontrol(
+        role.guild,
+        role.id,
+        'role',
+        AuditLogEvent.RoleDelete
+    );
 });
 
 client.login(process.env.DISCORD_TOKEN);

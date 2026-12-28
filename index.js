@@ -384,38 +384,7 @@ console.log('KAYDEDİLECEK KOMUTLAR:', commands.map(c => c.name));
     console.error('Komut kaydedilemedi:', error);
   }
 });
-// XRX KANAL KOMUT KISITLAMASI
-client.on(Events.InteractionCreate, async interaction => {
-    if (!interaction.isChatInputCommand()) return;
 
-    const blackjackKanal = '1578337302822920323';
-    const tasKagitKanal = '1578404365365022880';
-
-    const blackjackKomutlari = [
-        'blackjack',
-        'bakiye',
-        'gunluk',
-        'kredi',
-        'top10'
-    ];
-
-    const tasKagitKomutlari = [
-        'tas-kagit-makas'
-    ];
-
-    const kanal = interaction.channelId;
-    const komut = interaction.commandName;
-
-    if (
-        kanal === blackjackKanal &&
-        !blackjackKomutlari.includes(komut)
-    ) return;
-
-    if (
-        kanal === tasKagitKanal &&
-        !tasKagitKomutlari.includes(komut)
-    ) return;
-});
 
 // Hoş geldin mesajı
 client.on(Events.GuildMemberAdd, member => {

@@ -356,6 +356,10 @@ new SlashCommandBuilder()
              new SlashCommandBuilder()
         .setName('musicpanel')
         .setDescription('XRX müzik panelini oluşturur')
+        ,
+new SlashCommandBuilder()
+    .setName('oyunrolpanel')
+    .setDescription('XRX oyun rol panelini oluşturur')
         
 ];
 
@@ -1382,8 +1386,68 @@ function saveWarnlar() {
 
 
 // XRX Özel Rol Başvuru Sistemi
+const xrxOyunRolleri = [
+    { ad: 'VALORANT', rol: '1551597196061704274', dosya: '01_VALORANT.png' },
+    { ad: 'PUBG', rol: '1551597344829603954', dosya: '02_PUBG.png' },
+    { ad: 'GTA V', rol: '1551597432268267611', dosya: '03_GTA_V.png' },
+    { ad: 'CS2', rol: '1551597469836513360', dosya: '04_CS2.png' },
+    { ad: 'RUST', rol: '1551597522508578999', dosya: '05_RUST.png' },
+    { ad: 'EA SPORTS FC', rol: '1551649744621670401', dosya: '06_EA_SPORTS_FC.png' },
+    { ad: 'FORTNITE', rol: '1551648431380897892', dosya: '07_FORTNITE.png' },
+    { ad: 'AMONG US', rol: '1551648765109342302', dosya: '08_AMONG_US.png' }
+];
 client.on(Events.InteractionCreate, async interaction => {
   try {
+    // XRX OYUN ROL PANELİ
+if (interaction.isChatInputCommand() && interaction.commandName === 'oyunrolpanel') {
+    if (!interaction.guild) return;
+
+    const kanal = interaction.guild.channels.cache.get('1551598453916967057');
+    if (!kanal) return interaction.reply({ content: 'Oyun rol kanalı bulunamadı!', ephemeral: true });
+
+    await interaction.reply({ content: 'Oyun rol paneli gönderiliyor...', ephemeral: true });
+
+    for (const oyun of xrxOyunRolleri) {
+        const dosyaYolu = path.join(__dirname, 'oyun_gorselleri', oyun.dosya);
+
+        if (!fs.existsSync(dosyaYolu)) {
+            console.log('Görsel bulunamadı:', dosyaYolu);
+            continue;
+        }
+
+        const satir = new ActionRowBuilder().addComponents(
+            new ButtonBuilder()
+                .setCustomId(`xrx_game_role:${oyun.rol}`)
+                .setLabel(oyun.ad)
+                .setStyle(ButtonStyle.Primary)
+        );
+
+        await kanal.send({
+            files: [dosyaYolu],
+            components: [satir]
+        });
+    }
+}
+
+// OYUN ROL BUTONLARI
+if (interaction.isButton() && interaction.customId.startsWith('xrx_game_role:')) {
+    const rolId = interaction.customId.split(':')[1];
+    const rol = interaction.guild.roles.cache.get(rolId);
+
+    if (!rol) {
+        return interaction.reply({ content: 'Bu rol bulunamadı!', ephemeral: true });
+    }
+
+    const uye = interaction.member;
+
+    if (uye.roles.cache.has(rolId)) {
+        await uye.roles.remove(rolId);
+        return interaction.reply({ content: `❌ ${rol.name} rolü kaldırıldı.`, ephemeral: true });
+    }
+
+    await uye.roles.add(rolId);
+    return interaction.reply({ content: `✅ ${rol.name} rolü verildi.`, ephemeral: true });
+}
     // Başvuru paneli komutu
     if (
       interaction.isChatInputCommand() &&
